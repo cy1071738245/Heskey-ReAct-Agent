@@ -1,0 +1,174 @@
+import os
+from typing import Optional, List
+
+from .plan import Plan, Step
+
+
+class PlanManager:
+    _plan: Optional[Plan] = None
+    _output_file: str
+
+    def __init__(self, output_file: str = "plan.md"):
+        self._output_file = output_file
+
+    @property
+    def plan(self):
+        return self._plan
+
+    @property
+    def output_file(self):
+        return self._output_file
+
+    def create(self, title: str, user_request: str, steps: List[str]) -> str:
+        """Corresponds to the 'create' command."""
+        parsed_steps = [Step(id=i, description=desc) for i, desc in enumerate(steps)]
+        self._plan = Plan(title=title, user_request=user_request, steps=parsed_steps)
+        self.write_to_markdown()
+        return f"Plan '{title}' created with ID {self._plan.id} and {len(steps)} steps."
+
+    def get(self) -> str:
+        """Corresponds to the 'get' command."""
+        if not self._plan:
+            return "No active plan found."
+        return self._plan.model_dump_json(indent=2)
+
+    def get_next_step(self) -> str:
+        """Corresponds to the 'get_next_step' command."""
+        if not self._plan: return "Error: No active plan."
+        for step in self._plan.steps:
+            if step.status == "not_started":
+                return step.model_dump_json()
+        return "All steps have been completed. The task is finished."
+
+    def mark_step(self, step_id: int, status: str, result: str) -> str:
+        """Corresponds to the 'mark_step' command."""
+        if not self._plan: return "Error: No active plan."
+        if not (0 <= step_id < len(self._plan.steps)): return "Error: Step ID out of bounds."
+
+        step = self._plan.steps[step_id]
+        step.status = status
+        step.result = result
+        self.write_to_markdown()
+        return f"Step {step_id} of plan {self._plan.id} has been marked as '{status}'."
+
+    def update(self, plan_title: str = None, plan_user_request: str = None,
+               step_id: int = None, step_description: str = None) -> str:
+        """Corresponds to the 'update' command."""
+        if not self._plan:
+            return "Error: No active plan to update."
+
+        updates = []
+
+        # 更新计划标题
+        if plan_title:
+            old_title = self._plan.title
+            self._plan.title = plan_title
+            updates.append(f"Title updated from '{old_title}' to '{plan_title}'")
+
+        # 更新用户请求
+        if plan_user_request:
+            self._plan.user_request = plan_user_request
+            updates.append(f"User request updated")
+
+        # 更新特定步骤的描述
+        if step_id is not None and step_description:
+            if not (0 <= step_id < len(self._plan.steps)):
+                return "Error: Step ID out of bounds."
+
+            old_desc = self._plan.steps[step_id].description
+            self._plan.steps[step_id].description = step_description
+            updates.append(f"Step {step_id} description updated from '{old_desc}' to '{step_description}'")
+
+        if not updates:
+            return "Error: No valid update parameters provided."
+
+        self.write_to_markdown()
+        return f"Plan {self._plan.id} updated successfully. Changes: {'; '.join(updates)}"
+
+    def list(self) -> str:
+        """Corresponds to the 'list' command."""
+        if not self._plan:
+            return "Error: No active plan to list."
+
+        result = f"Plan: {self._plan.title} (ID: {self._plan.id})\n"
+        result += f"User Request: {self._plan.user_request}\n"
+        result += f"Total Steps: {len(self._plan.steps)}\n\n"
+
+        if not self._plan.steps:
+            result += "No steps defined."
+        else:
+            result += "Steps Overview:\n"
+            for step in self._plan.steps:
+                status_icon = "✅" if step.status == "completed" else "❌" if step.status == "failed" else "⏳"
+                result += f"{status_icon} [{step.id}] {step.description} ({step.status})\n"
+                if step.result:
+                    result += f"    └─ Result: {step.result[:50]}{'...' if len(step.result) > 50 else ''}\n"
+
+        return result
+
+    def delete(self, step_id: int = None) -> str:
+        """Corresponds to the 'delete' command."""
+        if not self._plan:
+            return "Error: No active plan to delete from."
+
+        if step_id is None:
+            return "Error: No step id provided."
+            # # 删除整个计划
+            # plan_title = self._plan.title
+            # plan_id = self._plan.id
+            # self._plan = None
+            #
+            # # 删除计划文件
+            # if os.path.exists(self._output_file):
+            #     os.remove(self._output_file)
+            #
+            # return f"Plan '{plan_title}' (ID: {plan_id}) has been completely deleted."
+
+        else:
+            # 删除特定步骤
+            if not (0 <= step_id < len(self._plan.steps)):
+                return "Error: Step ID out of bounds."
+
+            deleted_step = self._plan.steps.pop(step_id)
+
+            # 重新编号剩余步骤
+            for i, step in enumerate(self._plan.steps):
+                step.id = i
+
+            self.write_to_markdown()
+            return f"Step {step_id} ('{deleted_step.description}') has been deleted from plan {self._plan.id}. Remaining steps have been renumbered."
+
+    def get_status_summary_for_prompt(self) -> str:
+        """A helper method to generate a status summary for the agent's prompt."""
+        if not self._plan: return "No active plan exists. A plan needs to be created first."
+
+        completed = sum(1 for s in self._plan.steps if s.status == 'completed')
+        total = len(self._plan.steps)
+        summary = f"Plan '{self._plan.title}' is in progress. {completed}/{total} steps completed.\n"
+
+        next_step_data = self.get_next_step()
+        if "Error" not in next_step_data and "All steps" not in next_step_data:
+            next_step = Step.model_validate_json(next_step_data)
+            summary += f"The next step to execute is ({next_step.id}): {next_step.description}"
+        else:
+            summary += next_step_data
+        return summary
+
+    def write_to_markdown(self):
+        if not self._plan: return
+
+        if os.path.dirname(self._output_file):
+            os.makedirs(os.path.dirname(self._output_file), exist_ok=True)
+
+        content = f"# Plan: {self._plan.title} (ID: {self._plan.id})\n\n"
+        content += f"** User Request: ** {self._plan.user_request}\n\n"
+        content += "## Steps\n"
+        for step in self._plan.steps:
+            status_icon = "✅" if step.status == "completed" else "❌" if step.status == "failed" \
+                else "➡️" if step.status == "in_progress" else "⏳"
+            content += f"{status_icon} ** Step {step.id}: ** {step.description}\n"
+            if step.result:
+                content += f" - ** Result: ** {step.result}\n"
+
+        with open(self._output_file, "w", encoding="utf-8") as f:
+            f.write(content)
