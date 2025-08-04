@@ -38,7 +38,7 @@ class PlanningAgentNode:
         injection = HumanMessage(content=next_step_prompt)
 
         # 准备绑定了工具的LLM
-        llm_with_tools = self.llm.bind_tools(self.tools.get_all_tools())
+        llm_with_tools = self.llm.bind_tools(self.tools.get_schemas())
 
         # 调用LLM
         response = await llm_with_tools.ainvoke(messages + [injection])

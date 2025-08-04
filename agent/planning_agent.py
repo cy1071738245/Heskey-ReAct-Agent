@@ -17,6 +17,7 @@ from core.plan_manager import PlanManager
 from core.types import BaseTool
 from graph.state import AgentState
 from graph.workflow import build_planning_agent_workflow_graph
+from prompts.templates import create_planning_system_prompt, PlanningSystemPromptConfig
 from tools.planning import PlanningTool
 from tools.terminate import TerminateTool
 
@@ -34,8 +35,8 @@ class PlanningAgent:
     def __init__(
             self,
             llm: ChatOpenAI,
+            system_prompt_config: PlanningSystemPromptConfig = None,
             additional_tools: List[BaseTool] = None,
-            system_prompt: str = None,
             plan_output_file: str = "plan.md"
     ):
         """
@@ -43,16 +44,18 @@ class PlanningAgent:
 
         Args:
             llm: OpenAI聊天模型实例
+            system_prompt_config: 系统提示词配置项
             additional_tools: 额外的工具列表（除了内置的planning和terminate工具）
-            system_prompt: 自定义系统提示
             plan_output_file: 计划输出文件路径
         """
+        if system_prompt_config is None:
+            system_prompt_config = PlanningSystemPromptConfig()
         self.llm = llm
         self.plan_manager = PlanManager(output_file=plan_output_file)
-        self.system_prompt = system_prompt
-
         # 构建工具列表：核心工具 + 额外工具
         self.tools = self._build_tool_list(additional_tools or [])
+        self.system_prompt = create_planning_system_prompt(role_definition=system_prompt_config.role_definition,
+                                                           available_tools=self.tools)
 
         # 构建工作流图
         self.workflow = build_planning_agent_workflow_graph(
@@ -132,7 +135,7 @@ class PlanningAgent:
                     break
 
             # 提取最终结果
-            final_output = current_state.get("final_output", "任务已完成，但没有具体输出")
+            final_output = current_state.get("action", {}).get("final_output", "任务已完成，但没有具体输出")
             plan_id = self.plan_manager.plan.id if self.plan_manager.plan else "unknown"
 
             result = {

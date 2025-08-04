@@ -17,4 +17,5 @@ class TerminateTool(BaseTool):
 
     async def run(self, final_message: str = "Task completed successfully.") -> str:
         # 它只返回最终消息。状态变更的职责完全交给了ActionNode。
-        return f"Termination signal received. Final output: {final_message}"
+        print(f"Termination signal received. Final output: {final_message}")
+        return final_message

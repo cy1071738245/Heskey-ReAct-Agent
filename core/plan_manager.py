@@ -168,7 +168,7 @@ class PlanManager:
                 else "➡️" if step.status == "in_progress" else "⏳"
             content += f"{status_icon} ** Step {step.id}: ** {step.description}\n"
             if step.result:
-                content += f" - ** Result: ** {step.result}\n"
+                content += f" - ** Result: ** {step.result}\n\n"
 
         with open(self._output_file, "w", encoding="utf-8") as f:
             f.write(content)

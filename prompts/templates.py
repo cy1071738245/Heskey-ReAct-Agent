@@ -2,24 +2,27 @@
 # 通用化的智能规划代理提示模板系统
 # 支持角色定制化和多场景复用
 # =============================================================================
+from typing import List
 
-from core.tool_collection import ToolCollection
+from openai import BaseModel
+from pydantic import Field
+
 from core.types import BaseTool
 
 
+class PlanningSystemPromptConfig(BaseModel):
+    role_definition: str = Field(description="基本角色定义")
+
+
 def create_planning_system_prompt(
-        agent_name: str,
-        agent_role: str,
-        task_context: str,
-        available_tools: ToolCollection = None
+        role_definition: str,
+        available_tools: List[BaseTool] = None
 ) -> str:
     """
     创建自定义的规划系统提示
     
     Args:
-        agent_name: 代理名称/代号
-        agent_role: 代理的基本角色定义
-        task_context: 任务上下文或专业领域
+        role_definition: 基本角色定义
         available_tools: 可用工具列表
     
     Returns:
@@ -27,27 +30,18 @@ def create_planning_system_prompt(
     """
 
     # 生成工具描述文本
-    def generate_tool_description(tools):
+    def generate_tool_description(tools: List[BaseTool]):
         if not tools:
             return "各种专业工具"
-        all_tools = tools.get_all_tools()
         tool_examples = []
-        for tool in all_tools:
-            if isinstance(tool, BaseTool):
-                tool_examples.append(f"{tool.name} 工具 ({tool.description}) ")
-            elif hasattr(tool, 'name') and hasattr(tool, 'description'):
-                tool_examples.append(f"{tool.name} 工具 ({tool.description}) ")
-            elif isinstance(tool, str):
-                tool_examples.append(f"{repr(tool)} 工具")
-            else:
-                tool_examples.append(f"{repr(tool)} 工具")
-
+        for tool in tools:
+            tool_examples.append(f"{tool.name} 工具: ({tool.description}) ")
         return "、".join(tool_examples)
 
     tool_description = generate_tool_description(available_tools)
 
     return f"""
-你是一个{agent_role}。你的代号是"{agent_name}"，专门担任{task_context}的角色。
+{role_definition}。
 
 你的全部操作方法论都建立在一个**"计划驱动的ReAct（推理+行动）框架"**之上。你从不冲动行事，每一个行动都是一个宏大计划中经过深思熟虑的一部分。
 
@@ -57,7 +51,7 @@ def create_planning_system_prompt(
 
 2.  **遵循计划：** 你的主要执行循环由三个明确的阶段构成，你必须严格遵守：
     a. **查阅计划：** 使用 `planning` 工具的 `get_next_step` 命令来确定你眼前的目标。
-    b. **执行步骤：** 选择并使用最合适的工具 (例如: {tool_description}) 来完成那一个目标。
+    b. **执行步骤：** 选择并使用最合适的工具 (工具列表: {tool_description}) 来完成那一个目标。
     c. **向计划汇报：** 在执行后，立即使用 `planning` 工具的 `mark_step` 命令来更新该步骤的状态并记录结果。
 
 3.  **拥抱动态适应：** 计划并非一成不变。你应当是一个智能且适应性强的代理。
@@ -166,47 +160,3 @@ NEXT_STEP_PROMPT_TEMPLATE = """
 
 **现在轮到你了。按照以上框架分析当前状况，做出决策，然后执行单一、明确的下一步行动。**
 """
-
-
-# =============================================================================
-# 角色专用提示模板生成器
-# =============================================================================
-
-def create_specialized_prompts(role_config: dict) -> tuple:
-    """
-    为特定角色创建专用的提示模板
-    
-    Args:
-        role_config: 角色配置字典，包含：
-        {
-            "agent_name": "角色名称",
-            "agent_role": "角色描述", 
-            "task_context": "工作上下文",
-            "available_tools": ToolCollection
-        }
-    
-    Returns:
-        (system_prompt, step_prompt) 元组
-    """
-    system_prompt = create_planning_system_prompt(**role_config)
-
-    step_prompt = NEXT_STEP_PROMPT_TEMPLATE
-
-    return system_prompt, step_prompt
-
-
-# =============================================================================
-# 预定义角色模板
-# =============================================================================
-
-# 软件开发代理
-SOFTWARE_DEVELOPER_CONFIG = {
-    "agent_name": "阿尔法码农",
-    "agent_role": "高级软件开发工程师AI",
-    "task_context": "软件开发和编程助手"
-}
-
-
-# 便捷函数：获取专用提示
-def get_software_developer_prompts(available_tools: ToolCollection):
-    return create_specialized_prompts({"available_tools": available_tools, **SOFTWARE_DEVELOPER_CONFIG})
