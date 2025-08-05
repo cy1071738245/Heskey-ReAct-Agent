@@ -161,14 +161,14 @@ class PlanManager:
             os.makedirs(os.path.dirname(self._output_file), exist_ok=True)
 
         content = f"# Plan: {self._plan.title} (ID: {self._plan.id})\n\n"
-        content += f"** User Request: ** {self._plan.user_request}\n\n"
+        content += f"**User Request:** {self._plan.user_request}\n\n"
         content += "## Steps\n"
         for step in self._plan.steps:
             status_icon = "✅" if step.status == "completed" else "❌" if step.status == "failed" \
                 else "➡️" if step.status == "in_progress" else "⏳"
-            content += f"{status_icon} ** Step {step.id}: ** {step.description}\n"
+            content += f"{status_icon} **Step {step.id}:** {step.description}\n\n"
             if step.result:
-                content += f" - ** Result: ** {step.result}\n\n"
+                content += f" - **Result:** {step.result}\n\n"
 
         with open(self._output_file, "w", encoding="utf-8") as f:
             f.write(content)

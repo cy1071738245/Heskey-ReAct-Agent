@@ -69,7 +69,7 @@ class ActionNode:
             tool_name = tool_call["name"]
             tool_args = tool_call["args"]
 
-            print(f" - Executing: {tool_name}({json.dumps(tool_args)})")
+            print(f" - Executing: {tool_name}({json.dumps(tool_args, ensure_ascii=False)})")
 
             try:
                 tool_instance = self.tools.get_tool(tool_name)

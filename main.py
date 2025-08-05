@@ -21,5 +21,5 @@ if __name__ == '__main__':
     )
     available_tools = [SearchTool(api_key=os.getenv("TAVILY_API_KEY"))]
     agent = Assistant(llm=llm, additional_tools=available_tools)
-    result = asyncio.run(agent.invoke(user_request="在最近的一届奥运会上，100米自由泳的冠军是谁？"))
+    result = asyncio.run(agent.invoke(user_request="如何完成一个软件工程"))
     print(result)
