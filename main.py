@@ -3,8 +3,7 @@ import os
 
 from langchain_openai import ChatOpenAI
 
-from agent.assistant import Assistant
-from tools.search import SearchTool
+from agent.programming_agent import ProgrammingAgent
 
 if __name__ == '__main__':
     os.environ["OPENAI_API_KEY"] = "sk-kQKMTKyEQA7X6eZ_AR72Cqvb2o7NgskyrKG9UdPqUPD8zu-_HeVs5Nie0_M"
@@ -19,7 +18,9 @@ if __name__ == '__main__':
         api_key=os.getenv("OPENAI_API_KEY"),
         base_url=os.getenv("OPENAI_API_BASE")
     )
-    available_tools = [SearchTool(api_key=os.getenv("TAVILY_API_KEY"))]
-    agent = Assistant(llm=llm, additional_tools=available_tools)
-    result = asyncio.run(agent.invoke(user_request="如何完成一个软件工程"))
+
+    agent = ProgrammingAgent(llm=llm,
+                             plan_output_file="/Users/cy/Downloads/project/plan.md",
+                             workspace="/Users/cy/Downloads/project")
+    result = asyncio.run(agent.invoke(user_request="用python写一个简单的hello world api，用fastapi框架", max_iterations=500))
     print(result)

@@ -34,7 +34,8 @@ class PlanManager:
 
     def get_next_step(self) -> str:
         """Corresponds to the 'get_next_step' command."""
-        if not self._plan: return "Error: No active plan."
+        if not self._plan:
+            return "Error: No active plan."
         for step in self._plan.steps:
             if step.status == "not_started":
                 return step.model_dump_json()
@@ -42,8 +43,10 @@ class PlanManager:
 
     def mark_step(self, step_id: int, status: str, result: str) -> str:
         """Corresponds to the 'mark_step' command."""
-        if not self._plan: return "Error: No active plan."
-        if not (0 <= step_id < len(self._plan.steps)): return "Error: Step ID out of bounds."
+        if not self._plan:
+            return "Error: No active plan."
+        if not (0 <= step_id < len(self._plan.steps)):
+            return f"Error: Step ID {step_id} out of bounds. The plan has {len(self._plan.steps)} steps."
 
         step = self._plan.steps[step_id]
         step.status = status
@@ -140,7 +143,8 @@ class PlanManager:
 
     def get_status_summary_for_prompt(self) -> str:
         """A helper method to generate a status summary for the agent's prompt."""
-        if not self._plan: return "No active plan exists. A plan needs to be created first."
+        if not self._plan:
+            return "Error: No active plan exists. A plan needs to be created first."
 
         completed = sum(1 for s in self._plan.steps if s.status == 'completed')
         total = len(self._plan.steps)

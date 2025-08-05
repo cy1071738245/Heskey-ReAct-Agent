@@ -44,9 +44,6 @@ class SearchTool(BaseTool):
         """
         print(f"\n--- SEARCH TOOL: Searching for '{query}' ---")
         try:
-            # Tavily SDK是同步的，我们需要在异步方法中调用它
-            # 在真实应用中，可以使用 asyncio.to_thread 来避免阻塞事件循环
-            # 但对于快速实现，直接调用通常也可以
             response = self._tavily_client.search(
                 query=query,
                 search_depth="advanced",  # 使用更深度的搜索

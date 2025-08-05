@@ -1,5 +1,8 @@
+import os
+
 from agent.planning_agent import PlanningAgent
 from prompts.templates import PlanningSystemPromptConfig
+from tools.search import SearchTool
 
 
 class Assistant(PlanningAgent):
@@ -7,12 +10,15 @@ class Assistant(PlanningAgent):
     def __init__(
             self,
             llm,
-            additional_tools=None,
             plan_output_file: str = None
     ):
+        tvy_api_key = os.getenv("TAVILY_API_KEY")
+        if not tvy_api_key:
+            raise ValueError("环境变量 TAVILY_API_KEY 未设置，无法初始化 SearchTool。")
+
         super().__init__(
-            llm,
-            PlanningSystemPromptConfig(role_definition="你是一个智能问答助手"),
-            additional_tools,
-            plan_output_file
+            llm=llm,
+            system_prompt_config=PlanningSystemPromptConfig(role_definition="你是一个智能问答助手"),
+            additional_tools=[SearchTool(api_key=tvy_api_key)],
+            plan_output_file=plan_output_file
         )
