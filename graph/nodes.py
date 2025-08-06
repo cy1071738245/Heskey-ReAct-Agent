@@ -23,25 +23,40 @@ class PlanningAgentNode:
 
         messages: List[BaseMessage] = state["messages"]
 
-        # 注入系统身份 (仅在对话开始时)
+        # 注入系统身份
         if not any(isinstance(m, SystemMessage) for m in messages):
             system_message = SystemMessage(content=self.system_prompt)
             messages = [system_message, *messages]
 
-        # 准备并注入动态的"思考检查清单"
-        current_plan_status = self.plan_manager.get_status_summary_for_prompt()
-        next_step_prompt = NEXT_STEP_PROMPT_TEMPLATE.format(
-            plan_status=current_plan_status
-        )
-
-        # 将思考清单作为最后一条user消息注入
-        injection = HumanMessage(content=next_step_prompt)
+        context = []
+        # 思考次数
+        th_count = state["th_count"]
+        if th_count > 0:
+            # 准备并注入动态的"思考检查清单"
+            current_plan_status = self.plan_manager.get_status_summary_for_prompt()
+            next_step_prompt = NEXT_STEP_PROMPT_TEMPLATE.format(
+                plan_status=current_plan_status
+            )
+            # 将思考清单作为最后一条user消息注入
+            injection = HumanMessage(content=next_step_prompt)
+            context += messages + [injection]
+        elif th_count > 1:
+            last_message = messages[-1].content
+            forceful_prompt = f"""
+                "Your previous response was not a valid tool call. You just said: '{last_message}'.\n\n"
+                "You MUST respond with a tool call to continue. \n"
+                "Please perform a rigorous self-assessment using the following guide and then select the single most logical next tool to call."
+            """
+            injection = HumanMessage(content=forceful_prompt)
+            context += messages + [injection]
+        else:
+            context = messages
 
         # 准备绑定了工具的LLM
         llm_with_tools = self.llm.bind_tools(self.tools.get_schemas())
 
         # 调用LLM
-        response = await llm_with_tools.ainvoke(messages + [injection])
+        response = await llm_with_tools.ainvoke(context)
 
         print(f"--- AGENT: THINKING RESPONSE: {'可能是工具调用！' if not response.content else response.content} ---")
 
@@ -49,8 +64,10 @@ class PlanningAgentNode:
             for tool_call in response.tool_calls:
                 print(f" - Tool Call: {tool_call['name']}({json.dumps(tool_call['args'], ensure_ascii=False)})")
 
-        # 返回对状态的更新：只返回新的assistant消息
-        return {"messages": [response]}
+        return {
+            "messages": [response],
+            "th_count": th_count + 1
+        }
 
 
 class ActionNode:
@@ -98,6 +115,7 @@ class ActionNode:
 
         return {
             "messages": results,
+            "th_count": 0,
             "is_finished": is_finished,
             "final_output": final_output,
         }

@@ -13,6 +13,9 @@ def route_after_thinking(state: AgentState) -> str:
         return "action"
 
     # 如果LLM没有调用工具，而是直接给出了最终答案...
+    if state["th_count"] > 3:
+        return "end"
+
     print("    - Router (after thinking): No tool calls detected. Forcing agent to rethink.")
     return "agent"
 

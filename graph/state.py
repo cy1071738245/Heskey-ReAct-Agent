@@ -9,5 +9,6 @@ from core.plan import Plan
 class AgentState(TypedDict):
     messages: Annotated[List[BaseMessage], add_messages]
     plan: Optional[Plan]
+    th_count: int
     is_finished: bool
     final_output: Optional[str]

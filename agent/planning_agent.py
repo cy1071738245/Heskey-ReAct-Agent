@@ -105,6 +105,7 @@ class PlanningAgent:
         initial_state: AgentState = {
             "messages": [HumanMessage(content=user_request)],
             "plan": None,
+            "th_count": 0,
             "is_finished": False,
             "final_output": None
         }
