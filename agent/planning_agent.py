@@ -55,6 +55,7 @@ class PlanningAgent:
         # 构建工具列表：核心工具 + 额外工具
         self.tools = self._build_tool_list(additional_tools or [])
         self.system_prompt = create_planning_system_prompt(role_definition=system_prompt_config.role_definition,
+                                                           task_context=system_prompt_config.task_context,
                                                            available_tools=self.tools)
 
         # 构建工作流图
@@ -115,7 +116,7 @@ class PlanningAgent:
             # 执行工作流
             current_state = initial_state
 
-            async for state in self.workflow.astream(initial_state):
+            async for state in self.workflow.astream(initial_state, {"recursion_limit": max_iterations}):
                 iteration += 1
                 current_state = state
 

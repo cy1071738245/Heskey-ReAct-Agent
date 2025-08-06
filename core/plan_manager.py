@@ -54,6 +54,23 @@ class PlanManager:
         self.write_to_markdown()
         return f"Step {step_id} of plan {self._plan.id} has been marked as '{status}'."
 
+    def insert(self, step_id: int, step_description: str) -> str:
+        """Inserts a new step after a given step_id and renumbers subsequent steps."""
+        if not self._plan:
+            return "Error: No active plan."
+        if not (0 <= step_id < len(self._plan.steps)):
+            return f"Error: Step ID {step_id} out of bounds. The plan has {len(self._plan.steps)} steps."
+
+        new_step = Step(id=step_id + 1, description=step_description)
+        self._plan.steps.insert(step_id + 1, new_step)
+
+        # Renumber all subsequent steps
+        for i in range(step_id + 2, len(self._plan.steps)):
+            self._plan.steps[i].id = i
+
+        self.write_to_markdown()
+        return f"New step inserted after step {step_id}. Plan has been updated and renumbered."
+
     def update(self, plan_title: str = None, plan_user_request: str = None,
                step_id: int = None, step_description: str = None) -> str:
         """Corresponds to the 'update' command."""
@@ -130,7 +147,7 @@ class PlanManager:
         else:
             # 删除特定步骤
             if not (0 <= step_id < len(self._plan.steps)):
-                return "Error: Step ID out of bounds."
+                return f"Error: Step ID {step_id} out of bounds. The plan has {len(self._plan.steps)} steps."
 
             deleted_step = self._plan.steps.pop(step_id)
 
@@ -139,7 +156,8 @@ class PlanManager:
                 step.id = i
 
             self.write_to_markdown()
-            return f"Step {step_id} ('{deleted_step.description}') has been deleted from plan {self._plan.id}. Remaining steps have been renumbered."
+            return f"Step {step_id} ('{deleted_step.description}') has been deleted from plan {self._plan.id}." \
+                   f"Remaining steps have been renumbered."
 
     def get_status_summary_for_prompt(self) -> str:
         """A helper method to generate a status summary for the agent's prompt."""

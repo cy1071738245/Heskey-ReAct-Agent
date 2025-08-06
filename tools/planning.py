@@ -14,6 +14,7 @@ PLANNING_TOOL_PARAMETERS = {
                 "get",  # Retrieves the full details of the current active plan.
                 "get_next_step",  # Gets the next single step that is pending execution.
                 "mark_step",  # Updates the status and result of a specific step.
+                "insert",  # Inserts a new step after a given step_id and renumbers subsequent steps.
                 "update",  # Modifies the overall plan or a specific step's description.
                 "list",  # (Future use) Lists all available plans.
                 "delete",  # (Future use) Deletes a plan.
@@ -35,10 +36,11 @@ PLANNING_TOOL_PARAMETERS = {
             "description": "A list of concise, imperative strings describing the plan steps. Required for 'create'."
         },
 
-        # --- Parameters for step-specific commands ('mark_step', 'update', 'delete') ---
+        # --- Parameters for step-specific commands ('mark_step', 'update', 'delete', 'insert') ---
         "step_id": {
             "type": "integer",
-            "description": "The numerical ID of the step to operate on."
+            "description": "The numerical ID of the step to operate on. "
+                           "Used with 'mark_step', 'update', 'delete', 'insert'."
         },
         "status": {
             "type": "string",
@@ -62,7 +64,7 @@ PLANNING_TOOL_PARAMETERS = {
         },
         "step_description": {
             "type": "string",
-            "description": "A new description for a specific step. Used with 'update'."
+            "description": "A new description for a specific step. Used with 'update'、'insert'."
         }
     },
     "required": ["command"],

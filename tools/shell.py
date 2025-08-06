@@ -43,8 +43,8 @@ class ShellTool(BaseTool):
             },
             "timeout": {
                 "type": "integer",
-                "description": "The timeout for the command in seconds. Defaults to 60.",
-                "default": 60,
+                "description": "The timeout for the command in seconds. Defaults to 30.",
+                "default": 30,
             }
         },
         "required": ["command"],
@@ -87,7 +87,7 @@ class ShellTool(BaseTool):
 
         return True
 
-    async def run(self, command: str, timeout: int = 60) -> str:
+    async def run(self, command: str, timeout: int = 30) -> str:
         """
         Executes the shell command only if it passes the security check.
         """

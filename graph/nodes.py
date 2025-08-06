@@ -43,6 +43,12 @@ class PlanningAgentNode:
         # 调用LLM
         response = await llm_with_tools.ainvoke(messages + [injection])
 
+        print(f"--- AGENT: THINKING RESPONSE: {'可能是工具调用！' if not response.content else response.content} ---")
+
+        if hasattr(response, 'tool_calls') and response.tool_calls:
+            for tool_call in response.tool_calls:
+                print(f" - Tool Call: {tool_call['name']}({json.dumps(tool_call['args'], ensure_ascii=False)})")
+
         # 返回对状态的更新：只返回新的assistant消息
         return {"messages": [response]}
 
