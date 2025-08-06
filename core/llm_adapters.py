@@ -2,17 +2,22 @@ import json
 from typing import List, Dict, Any
 
 from langchain_anthropic import ChatAnthropic
-from langchain_core.messages import BaseMessage, AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import BaseMessage, AIMessage, HumanMessage, ToolMessage, SystemMessage
 from langchain_openai import ChatOpenAI
 
 from core.types import BaseLLM
 
 
 class OpenAIAdapter(BaseLLM):
+    """
+    An adapter for OpenAI-compatible APIs that can route to different models like Claude.
+    It includes special handling to maximize compatibility for tool calls with Claude.
+    """
 
     def __init__(self, model: str, temperature: float = 0, **kwargs):
         self._client = ChatOpenAI(model=model, temperature=temperature, **kwargs)
         self._bound_client = self._client
+        self._need_convert = False
 
     def bind_tools(self, tools: List[Dict[str, Any]]) -> 'OpenAIAdapter':
         """
@@ -29,15 +34,107 @@ class OpenAIAdapter(BaseLLM):
 
     async def ainvoke(self, messages: List[BaseMessage]) -> BaseMessage:
         """
-        异步调用OpenAI模型
+        Asynchronously invokes the LLM, with a fallback to convert message formats
+        for better compatibility with Claude models behind an OpenAI-compatible proxy.
 
         Args:
-            messages: 消息列表
+            messages: 原始消息列表
 
         Returns:
-            OpenAI的响应消息
+            模型的响应消息
         """
-        return await self._bound_client.ainvoke(messages)
+        try:
+            if self._need_convert:
+                converted_messages = self._convert_messages_for_proxy(messages)
+                response = await self._bound_client.ainvoke(converted_messages)
+            else:
+                response = await self._bound_client.ainvoke(messages)
+            return response
+        except Exception as e:
+            # 格式不兼容问题
+            if "400" in str(e):
+                self._need_convert = True
+                print(f"⚠️  Standard API call failed (likely compatibility issue). "
+                      f"Retrying with converted message format for {self._client.model_name}...")
+
+                try:
+                    converted_messages = self._convert_messages_for_proxy(messages)
+                    response = await self._bound_client.ainvoke(converted_messages)
+                    return response
+                except Exception as fallback_error:
+                    print(f"❌ Fallback with converted messages also failed: {fallback_error}")
+                    raise e
+            else:
+                raise e
+
+    @staticmethod
+    def _convert_messages_for_proxy(messages: List[BaseMessage]) -> List[BaseMessage]:
+        """
+        Performs a deep conversion of messages to a plain text-like format
+        to maximize compatibility with restrictive OpenAI-compatible proxies.
+
+        Args:
+            messages: 原始消息列表
+
+        Returns:
+            转换后的消息列表
+        """
+        converted = []
+        system_content = ""
+
+        # 1. 提取并移除 SystemMessage
+        for msg in messages:
+            if isinstance(msg, SystemMessage):
+                system_content = msg.content
+                break
+
+        original_messages = [m for m in messages if not isinstance(m, SystemMessage)]
+
+        # 2. 将 SystemMessage 合并到第一条 HumanMessage (逻辑不变)
+        if original_messages and isinstance(original_messages[0], HumanMessage):
+            original_messages[0].content = system_content + "\n\n" + original_messages[0].content
+        else:
+            # 如果第一条不是HumanMessage，则将其作为第一条消息插入
+            original_messages.insert(0, HumanMessage(content=system_content))
+
+        # 3. **核心修正：迭代处理并“文本化”所有消息**
+        for msg in original_messages:
+            # HumanMessage保持原样
+            if isinstance(msg, HumanMessage):
+                converted.append(msg)
+                continue
+
+            # **将带有tool_calls的AIMessage转换为自然语言描述**
+            if isinstance(msg, AIMessage) and hasattr(msg, 'tool_calls') and msg.tool_calls:
+                # 创建一个描述“我决定调用这些工具”的文本
+                tool_call_descriptions = []
+                for tool_call in msg.tool_calls:
+                    args_str = json.dumps(tool_call["args"], ensure_ascii=False)
+                    tool_call_descriptions.append(
+                        f"I need to call the tool `{tool_call['name']}` with the following arguments: {args_str}"
+                    )
+
+                # 将这些描述合并，并作为一个新的AIMessage的内容
+                # 注意：这个新的AIMessage将不再有.tool_calls属性
+                content = "\n".join(tool_call_descriptions)
+                converted.append(AIMessage(content=content))
+                continue
+
+            # **将ToolMessage也转换为自然语言描述**
+            if isinstance(msg, ToolMessage):
+                content = (
+                    f"The result of calling the tool `{msg.name}` was: \n"
+                    f"```\n{msg.content}\n```"
+                )
+                # 我们用HumanMessage来承载工具的观察结果
+                converted.append(HumanMessage(content=content))
+                continue
+
+            # 对于不带tool_calls的普通AIMessage，保持原样
+            if isinstance(msg, AIMessage):
+                converted.append(msg)
+
+        return converted
 
 
 class AnthropicAdapter(BaseLLM):
@@ -61,7 +158,6 @@ class AnthropicAdapter(BaseLLM):
             **{k: v for k, v in kwargs.items() if k != 'max_tokens'}
         )
         self._bound_client = self._client
-        self._tools_bound = False
 
     def bind_tools(self, tools: List[Dict[str, Any]]) -> 'AnthropicAdapter':
         """
@@ -74,9 +170,7 @@ class AnthropicAdapter(BaseLLM):
             返回自身实例以支持链式调用
         """
         if tools:
-            # Claude支持标准的OpenAI工具格式
             self._bound_client = self._client.bind_tools(tools)
-            self._tools_bound = True
         return self
 
     async def ainvoke(self, messages: List[BaseMessage]) -> BaseMessage:
@@ -90,37 +184,3 @@ class AnthropicAdapter(BaseLLM):
             Claude的响应消息
         """
         return await self._bound_client.ainvoke(messages)
-
-    @staticmethod
-    def _convert_messages_for_claude(messages: List[BaseMessage]) -> List[BaseMessage]:
-        """
-        转换消息格式以确保Claude API兼容性
-        某些Claude API提供商可能不完全支持工具调用格式
-        """
-        converted_messages = []
-
-        for message in messages:
-            if isinstance(message, AIMessage) and hasattr(message, 'tool_calls') and message.tool_calls:
-                # 如果遇到兼容性问题，将tool_calls转换为文本描述
-                tool_calls_text = []
-                for tool_call in message.tool_calls:
-                    tool_calls_text.append(
-                        f"调用工具: {tool_call['name']}({json.dumps(tool_call['args'], ensure_ascii=False)})"
-                    )
-
-                content = message.content or ""
-                if tool_calls_text:
-                    content += "\n\n" + "\n".join(tool_calls_text)
-
-                converted_messages.append(AIMessage(content=content))
-
-            elif isinstance(message, ToolMessage):
-                # 将ToolMessage转换为HumanMessage
-                converted_messages.append(
-                    HumanMessage(content=f"工具 {message.name} 执行结果: {message.content}")
-                )
-            else:
-                # 其他消息类型保持不变
-                converted_messages.append(message)
-
-        return converted_messages
