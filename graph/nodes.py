@@ -2,17 +2,17 @@ import json
 from typing import List
 
 from langchain_core.messages import BaseMessage, SystemMessage, HumanMessage, ToolMessage
-from langchain_openai import ChatOpenAI
 
 from core.plan_manager import PlanManager
 from core.tool_collection import ToolCollection
+from core.types import BaseLLM
 from prompts.templates import NEXT_STEP_PROMPT_TEMPLATE
 from .state import AgentState
 
 
 class PlanningAgentNode:
 
-    def __init__(self, llm: ChatOpenAI, tools: ToolCollection, system_prompt: str, plan_manager: PlanManager):
+    def __init__(self, llm: BaseLLM, tools: ToolCollection, system_prompt: str, plan_manager: PlanManager):
         self.llm = llm
         self.tools = tools
         self.system_prompt = system_prompt

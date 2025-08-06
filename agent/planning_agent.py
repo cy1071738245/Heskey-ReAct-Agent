@@ -11,10 +11,9 @@ PlanningAgent - 一个基于ReAct架构的智能规划代理
 from typing import List, Optional, Dict, Any
 
 from langchain_core.messages import HumanMessage
-from langchain_openai import ChatOpenAI
 
 from core.plan_manager import PlanManager
-from core.types import BaseTool
+from core.types import BaseTool, BaseLLM
 from graph.state import AgentState
 from graph.workflow import build_planning_agent_workflow_graph
 from prompts.templates import create_planning_system_prompt, PlanningSystemPromptConfig
@@ -34,7 +33,7 @@ class PlanningAgent:
 
     def __init__(
             self,
-            llm: ChatOpenAI,
+            llm: BaseLLM,
             system_prompt_config: PlanningSystemPromptConfig = None,
             additional_tools: List[BaseTool] = None,
             plan_output_file: str = "plan.md"
@@ -198,34 +197,3 @@ class PlanningAgent:
     def get_plan_details(self) -> Optional[str]:
         """获取详细的计划信息"""
         return self.plan_manager.get()
-
-    @classmethod
-    def create_default(
-            cls,
-            api_key: str,
-            model: str,
-            temperature: float = 0.1,
-            additional_tools: List[BaseTool] = None
-    ) -> "PlanningAgent":
-        """
-        创建默认配置的规划代理
-
-        Args:
-            api_key: API密钥
-            model: 模型名称
-            temperature: 温度参数
-            additional_tools: 额外工具
-
-        Returns:
-            配置好的PlanningAgent实例
-        """
-        llm = ChatOpenAI(
-            api_key=api_key,
-            model=model,
-            temperature=temperature
-        )
-
-        return cls(
-            llm=llm,
-            additional_tools=additional_tools or []
-        )

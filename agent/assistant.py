@@ -1,6 +1,7 @@
 import os
 
 from agent.planning_agent import PlanningAgent
+from core.types import BaseLLM
 from prompts.templates import PlanningSystemPromptConfig
 from tools.search import SearchTool
 
@@ -9,7 +10,7 @@ class Assistant(PlanningAgent):
 
     def __init__(
             self,
-            llm,
+            llm: BaseLLM,
             plan_output_file: str = None
     ):
         tvy_api_key = os.getenv("TAVILY_API_KEY")

@@ -1,11 +1,10 @@
 from typing import List
 
-from langchain_openai import ChatOpenAI
 from langgraph.graph import StateGraph, END
 
 from core.plan_manager import PlanManager
 from core.tool_collection import ToolCollection
-from core.types import BaseTool
+from core.types import BaseTool, BaseLLM
 from .nodes import PlanningAgentNode, ActionNode
 from .router import route_after_thinking, route_after_action
 # 导入所有需要的组件
@@ -13,7 +12,7 @@ from .state import AgentState
 
 
 def build_planning_agent_workflow_graph(
-        llm: ChatOpenAI,
+        llm: BaseLLM,
         tools: List[BaseTool],
         system_prompt: str,
         plan_manager: PlanManager,
@@ -48,6 +47,7 @@ def build_planning_agent_workflow_graph(
         route_after_thinking,
         {
             "action": "action",
+            "agent": "agent",
             "end": END,
         }
     )
@@ -61,5 +61,4 @@ def build_planning_agent_workflow_graph(
     )
 
     # 8. 编译图，生成一个可运行的应用实例
-    print("Graph compiled successfully.")
     return workflow.compile()

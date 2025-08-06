@@ -1,4 +1,4 @@
-from .state import AgentState
+from graph.state import AgentState
 
 
 def route_after_thinking(state: AgentState) -> str:
@@ -13,8 +13,8 @@ def route_after_thinking(state: AgentState) -> str:
         return "action"
 
     # 如果LLM没有调用工具，而是直接给出了最终答案...
-    # ...就结束循环
-    return "end"
+    print("    - Router (after thinking): No tool calls detected. Forcing agent to rethink.")
+    return "agent"
 
 
 def route_after_action(state: AgentState) -> str:

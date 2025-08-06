@@ -1,7 +1,7 @@
 from typing import List
 
 from agent.planning_agent import PlanningAgent
-from core.types import BaseTool
+from core.types import BaseTool, BaseLLM
 from prompts.templates import PlanningSystemPromptConfig, TASK_CONTEXT_SOFTWARE_ENGINEERING
 from tools.code_editor import CodeEditorTool
 from tools.filesystem import FileSystemTool
@@ -13,7 +13,7 @@ class ProgrammingAgent(PlanningAgent):
 
     def __init__(
             self,
-            llm,
+            llm: BaseLLM,
             plan_output_file: str = None,
             workspace: str = None
     ):
