@@ -33,6 +33,8 @@ class ShellTool(BaseTool):
     description: str = (
         "Executes a sandboxed shell command for tasks like installing dependencies or running tests. "
         "High-risk commands like 'rm', 'mv', 'curl', 'wget', 'git' are forbidden."
+        "The command must be safe and not contain any dangerous operations."
+        "If it is a file or directory operation command, please refer to the tools of the filesystem."
     )
     parameters: dict = {
         "type": "object",

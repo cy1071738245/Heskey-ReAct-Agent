@@ -10,7 +10,7 @@ class FileSystemTool(BaseTool):
     name: str = "filesystem"
     description: str = (
         "Performs file system operations within a sandboxed workspace. "
-        "Can read, write, list files and create directories. "
+        "Can read, write, delete, list files and create directories. "
         "All paths are relative to the project's workspace directory."
     )
     parameters: dict = {

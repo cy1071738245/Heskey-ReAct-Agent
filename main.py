@@ -3,6 +3,7 @@ import os
 
 from agent.programming_agent import ProgrammingAgent
 from core.llm_adapters import OpenAIAdapter
+from prompts.templates import BACKEND_SPECIFICATION_PYTHON, FRONTEND_SPECIFICATION_REACT
 
 if __name__ == '__main__':
     os.environ["OPENAI_API_KEY"] = "sk-kQKMTKyEQA7X6eZ_AR72Cqvb2o7NgskyrKG9UdPqUPD8zu-_HeVs5Nie0_M"
@@ -21,5 +22,7 @@ if __name__ == '__main__':
     agent = ProgrammingAgent(llm=llm,
                              plan_output_file="/Users/cy/Downloads/project/plan.md",
                              workspace="/Users/cy/Downloads/project")
-    result = asyncio.run(agent.invoke(user_request="用python写一个简单的hello world api，用fastapi框架", max_iterations=500))
+    user_request = "写一个简单的hello world前后端项目\n\n" + BACKEND_SPECIFICATION_PYTHON + "\n\n" + \
+                   FRONTEND_SPECIFICATION_REACT
+    result = asyncio.run(agent.invoke(user_request=user_request, max_iterations=500))
     print(result)

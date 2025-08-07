@@ -25,7 +25,7 @@ class ProgrammingAgent(PlanningAgent):
         ]
         super().__init__(
             llm=llm,
-            system_prompt_config=PlanningSystemPromptConfig(role_definition="你是一个非常专业的软件工程师",
+            system_prompt_config=PlanningSystemPromptConfig(role_definition="你是一个高级AI软件工程师",
                                                             task_context=TASK_CONTEXT_SOFTWARE_ENGINEERING),
             additional_tools=additional_tools,
             plan_output_file=plan_output_file

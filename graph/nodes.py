@@ -31,7 +31,16 @@ class PlanningAgentNode:
         context = []
         # 思考次数
         th_count = state["th_count"]
-        if th_count > 0:
+        if th_count > 1:
+            last_message = messages[-1].content
+            forceful_prompt = f"""
+                            "Your previous response was not a valid tool call. You just said: '{last_message}'.\n\n"
+                            "You MUST respond with a tool call to continue. \n"
+                            "Please perform a rigorous self-assessment using the following guide and then select the single most logical next tool to call."
+                        """
+            injection = HumanMessage(content=forceful_prompt)
+            context += messages + [injection]
+        elif th_count > 0:
             # 准备并注入动态的"思考检查清单"
             current_plan_status = self.plan_manager.get_status_summary_for_prompt()
             next_step_prompt = NEXT_STEP_PROMPT_TEMPLATE.format(
@@ -39,15 +48,6 @@ class PlanningAgentNode:
             )
             # 将思考清单作为最后一条user消息注入
             injection = HumanMessage(content=next_step_prompt)
-            context += messages + [injection]
-        elif th_count > 1:
-            last_message = messages[-1].content
-            forceful_prompt = f"""
-                "Your previous response was not a valid tool call. You just said: '{last_message}'.\n\n"
-                "You MUST respond with a tool call to continue. \n"
-                "Please perform a rigorous self-assessment using the following guide and then select the single most logical next tool to call."
-            """
-            injection = HumanMessage(content=forceful_prompt)
             context += messages + [injection]
         else:
             context = messages
