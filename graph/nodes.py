@@ -1,11 +1,9 @@
 import json
 import logging
-from typing import List, Optional
+from typing import List
 
 from langchain_core.messages import BaseMessage, SystemMessage, HumanMessage, ToolMessage
 
-from core.context_builder import ContextBuilder
-from core.context_manager import ContextManager
 from core.plan_manager import PlanManager
 from core.tool_collection import ToolCollection
 from core.types import BaseLLM
@@ -20,17 +18,13 @@ class PlanningAgentNode:
     规划智能体节点
     负责思考和规划下一步行动
     
-    这是一个通用节点，支持不同类型的上下文构建策略
+    采用传统上下文方式：
+    - 保持提示前缀稳定，优化缓存命中率
+    - 上下文只增不减，避免信息丢失
+    - 依靠文件系统作为外部上下文存储
     """
 
-    def __init__(
-            self,
-            llm: BaseLLM,
-            tools: ToolCollection,
-            system_prompt: str,
-            plan_manager: PlanManager,
-            context_builder: Optional[ContextBuilder] = None
-    ):
+    def __init__(self, llm: BaseLLM, tools: ToolCollection, system_prompt: str, plan_manager: PlanManager):
         """
         初始化规划智能体节点
         
@@ -39,58 +33,34 @@ class PlanningAgentNode:
             tools: 工具集合
             system_prompt: 系统提示词
             plan_manager: 计划管理器
-            context_builder: 上下文构建器（可选，如果不提供则使用传统上下文）
         """
         self.llm = llm
         self.tools = tools
         self.system_prompt = system_prompt
         self.plan_manager = plan_manager
-        self.context_builder = context_builder
-        self.context_manager = ContextManager(llm)
 
     async def think(self, state: AgentState) -> dict:
         print("\n--- AGENT: THINKING ---")
 
-        # 1. 智能记忆管理：检查并摘要历史消息
-        # state = await self.context_manager.manage_context(state)
-
         messages: List[BaseMessage] = state["messages"]
         th_count = state["th_count"]
 
-        has_plan = state.get("plan") is not None
-        has_context_builder = self.context_builder is not None
+        if not any(isinstance(m, SystemMessage) for m in messages):
+            system_message = SystemMessage(content=self.system_prompt)
+            messages = [system_message, *messages]
 
-        # 2. 动态上下文构建：如果存在计划且有上下文构建器则使用专用上下文
-        try:
-            if has_plan and has_context_builder:
-                # 使用专用上下文构建器
-                context = await self.context_builder.build_context(state, self.system_prompt)
-                builder_type = self.context_builder.get_builder_type()
-                print(f"--- AGENT: Using focused {builder_type} context ({len(context)} messages) ---")
-            else:
-                # 使用传统方法：无计划或无专用构建器
-                if not any(isinstance(m, SystemMessage) for m in messages):
-                    system_message = SystemMessage(content=self.system_prompt)
-                    messages = [system_message, *messages]
-                context = messages
-                print(f"--- AGENT: Using traditional context ({len(context)} messages) ---")
-        except Exception as e:
-            print(f"Warning: Context building failed, falling back to traditional method: {e}")
-            # 降级处理：使用传统方法
-            if not any(isinstance(m, SystemMessage) for m in messages):
-                system_message = SystemMessage(content=self.system_prompt)
-                messages = [system_message, *messages]
-            context = messages
+        context = messages
 
-        # 3. 根据th_count处理Agent空转问题
+        # 根据th_count处理Agent空转问题
         if th_count > 1:
             # Agent连续空转，需要强制性prompt
             last_message = messages[-1].content if messages else "No previous message"
             forceful_prompt = f"""
-                            "Your previous response was not a valid tool call. You just said: '{last_message}'.\n\n"
-                            "You MUST respond with a tool call to continue. \n"
-                            "Please perform a rigorous self-assessment using the following guide and then select the single most logical next tool to call."
-                        """
+Your previous response was not a valid tool call. You just said: '{last_message}'.
+
+You MUST respond with a tool call to continue. 
+Please perform a rigorous self-assessment using the following guide and then select the single most logical next tool to call.
+"""
             injection = HumanMessage(content=forceful_prompt)
             context = context + [injection]
         elif th_count > 0:
@@ -102,14 +72,7 @@ class PlanningAgentNode:
             injection = HumanMessage(content=next_step_prompt)
             context = context + [injection]
 
-        # 记录思考上下文到scratchpad
-        context_info = self.context_manager.get_context_info(state)
-        context_type = "focused" if (has_plan and has_context_builder) else "traditional"
-        state = self.context_manager.add_to_scratchpad(
-            state, f"Thinking (attempt {th_count + 1}, {context_type}): {context_info}"
-        )
-
-        # 4. 准备绑定了工具的LLM并调用
+        # 准备绑定了工具的LLM并调用
         llm_with_tools = self.llm.bind_tools(self.tools.get_schemas())
         response = await llm_with_tools.ainvoke(context)
 

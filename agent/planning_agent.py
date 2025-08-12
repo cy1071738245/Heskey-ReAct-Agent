@@ -6,13 +6,17 @@ PlanningAgent - 一个基于ReAct架构的智能规划代理
 2. 使用ReAct（推理-行动）循环逐步执行计划
 3. 动态调整和更新计划状态
 4. 提供完整的任务执行报告
+
+采用简单稳定的上下文策略：
+- 保持提示前缀稳定，优化缓存命中率
+- 上下文只增不减，避免信息丢失
+- 依靠文件系统作为外部上下文存储
 """
 
 from typing import List, Optional, Dict, Any
 
 from langchain_core.messages import HumanMessage
 
-from core.context_builder import ContextBuilder
 from core.plan_manager import PlanManager
 from core.types import BaseTool, BaseLLM
 from graph.state import AgentState
@@ -30,7 +34,7 @@ class PlanningAgent:
     - 自动将复杂任务分解为可执行的步骤
     - 使用工具执行具体操作
     - 跟踪任务进度并生成报告
-    - 支持不同类型的上下文构建策略
+    - 采用简单稳定的上下文策略
     """
 
     def __init__(
@@ -38,8 +42,7 @@ class PlanningAgent:
             llm: BaseLLM,
             plan_manager: PlanManager,
             system_prompt_config: PlanningSystemPromptConfig = None,
-            additional_tools: List[BaseTool] = None,
-            context_builder: Optional[ContextBuilder] = None
+            additional_tools: List[BaseTool] = None
     ):
         """
         初始化规划代理
@@ -49,13 +52,11 @@ class PlanningAgent:
             plan_manager: 规划管理器
             system_prompt_config: 系统提示词配置项
             additional_tools: 额外的工具列表（除了内置的planning和terminate工具）
-            context_builder: 上下文构建器（可选），用于专用上下文构建策略
         """
         if system_prompt_config is None:
             system_prompt_config = PlanningSystemPromptConfig()
         self.llm = llm
         self.plan_manager = plan_manager
-        self.context_builder = context_builder
 
         # 构建工具列表：核心工具 + 额外工具
         self.tools = self._build_tool_list(additional_tools or [])
@@ -63,13 +64,12 @@ class PlanningAgent:
                                                            task_context=system_prompt_config.task_context,
                                                            available_tools=self.tools)
 
-        # 构建工作流图，传递上下文构建器
+        # 构建工作流图
         self.workflow = build_planning_agent_workflow_graph(
             llm=self.llm,
             tools=self.tools,
             system_prompt=self.system_prompt,
-            plan_manager=self.plan_manager,
-            context_builder=self.context_builder
+            plan_manager=self.plan_manager
         )
 
     def _build_tool_list(self, additional_tools: List[BaseTool]) -> List[BaseTool]:
@@ -106,8 +106,6 @@ class PlanningAgent:
         """
         if verbose:
             print(f"\n🚀 开始执行任务: {user_request}")
-            context_type = self.context_builder.get_builder_type() if self.context_builder else "traditional"
-            print(f"📋 上下文策略: {context_type}")
             print("=" * 60)
 
         # 初始化状态

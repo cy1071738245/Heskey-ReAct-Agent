@@ -1,269 +1,216 @@
-from typing import Any
+import json
+import os
+from typing import Dict, Any
 
 from core.types import BaseTool
-from core.vector_store import VectorStoreInterface, VectorDocument, VectorStoreFactory
 
 
 class MemoryTool(BaseTool):
     """
-    向量化长期记忆工具
-    使用抽象的向量数据库接口，支持多种向量数据库后端
+    记忆工具
+    
+    使用文件存储和关键词匹配搜索
     """
-    name: str = "memory"
-    description: str = (
-        "Advanced long-term memory management with vector search capabilities. "
-        "Use 'save' to store knowledge with automatic vectorization "
-        "and 'search' to retrieve semantically relevant information. "
-        "Also supports 'add_knowledge' for bulk knowledge import and 'list_categories' for memory organization."
-    )
-    parameters: dict = {
+
+    name = "memory"
+    description = "记忆工具，支持保存和搜索知识片段"
+    parameters = {
         "type": "object",
         "properties": {
             "command": {
                 "type": "string",
-                "description": "Memory operation to perform",
-                "enum": ["save", "search", "add_knowledge", "list_categories", "delete"]
+                "description": "命令类型: save, search, list_categories, delete",
+                "enum": ["save", "search", "list_categories", "delete"]
             },
-            "query": {
+            "content": {
                 "type": "string",
-                "description": "Search query for retrieving memories (required for 'search')"
-            },
-            "text": {
-                "type": "string",
-                "description": "Text to save as memory (required for 'save')"
+                "description": "知识内容 (用于save命令)"
             },
             "category": {
                 "type": "string",
-                "description": "Category/tag for the memory (optional for 'save')",
-                "default": "general"
+                "description": "知识分类 (用于save和search命令)"
             },
-            "knowledge_type": {
+            "title": {
                 "type": "string",
-                "description": "Type of knowledge for bulk import (e.g., 'api_patterns', 'debugging_tips')",
-                "enum": ["api_patterns", "debugging_tips", "tech_specs", "best_practices"]
+                "description": "知识标题 (用于save和delete命令)"
             },
-            "memory_id": {
+            "query": {
                 "type": "string",
-                "description": "Memory ID for deletion (required for 'delete')"
+                "description": "搜索查询 (用于search命令)"
             },
             "limit": {
                 "type": "integer",
-                "description": "Maximum number of search results to return (default: 3)",
-                "default": 3
+                "description": "搜索结果限制 (用于search命令，默认5)"
             }
         },
         "required": ["command"]
     }
 
-    def __init__(self, vector_store: VectorStoreInterface = None, store_type: str = "simple_file"):
+    def __init__(self, memory_dir: str = "memory"):
         """
         初始化记忆工具
         
         Args:
-            vector_store: 向量存储实例，如果为None则自动创建
-            store_type: 向量存储类型（用于自动创建）
+            memory_dir: 记忆文件存储目录
         """
-        if vector_store is None:
-            self.vector_store = VectorStoreFactory.create_store(store_type)
-        else:
-            self.vector_store = vector_store
+        self.memory_dir = memory_dir
+        self.memory_file = os.path.join(memory_dir, "knowledge.json")
+        self._ensure_memory_dir()
 
-        self._golden_knowledge_initialized = False
+    def _ensure_memory_dir(self):
+        """确保记忆目录存在"""
+        if not os.path.exists(self.memory_dir):
+            os.makedirs(self.memory_dir)
 
-    async def _ensure_golden_knowledge(self):
-        """确保黄金知识已初始化（延迟初始化）"""
-        if self._golden_knowledge_initialized:
-            return
+        # 如果记忆文件不存在，创建一个空的
+        if not os.path.exists(self.memory_file):
+            self._save_memory_data({})
 
+    def _load_memory_data(self) -> Dict[str, Any]:
+        """加载记忆数据"""
         try:
-            # 检查是否已经初始化过
-            search_result = await self.vector_store.search("fastapi", k=1, filter_dict={"type": "tech_specs"})
-            if not search_result:
-                await self._init_golden_knowledge()
-            self._golden_knowledge_initialized = True
-        except Exception as e:
-            print(f"Warning: Failed to ensure golden knowledge: {e}")
-            self._golden_knowledge_initialized = True  # 避免重复尝试
+            with open(self.memory_file, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except (FileNotFoundError, json.JSONDecodeError):
+            return {}
 
-    async def _init_golden_knowledge(self):
-        """预装一些有用的编程知识"""
-        golden_knowledge = [
-            {
-                "id": "fastapi_basic_pattern",
-                "text": "FastAPI basic pattern: from fastapi import FastAPI; app = FastAPI(); @app.get('/path'); def endpoint(): return {'result': 'data'}; Use uvicorn for running: uvicorn main:app --reload",
-                "category": "api_patterns",
-                "metadata": {"type": "tech_specs", "framework": "fastapi"}
-            },
-            {
-                "id": "react_component_pattern",
-                "text": "React component pattern: function Component() { const [state, setState] = useState(initial); useEffect(() => { /* side effects */ }, [dependencies]); return <div>{content}</div>; }",
-                "category": "api_patterns",
-                "metadata": {"type": "tech_specs", "framework": "react"}
-            },
-            {
-                "id": "debugging_strategy",
-                "text": "Debugging strategy: 1) Read error messages carefully 2) Check logs and console output 3) Add print statements or console.log 4) Use debugger/breakpoints 5) Test in isolation 6) Review recent changes",
-                "category": "debugging_tips",
-                "metadata": {"type": "best_practices", "skill": "debugging"}
-            },
-            {
-                "id": "api_error_handling",
-                "text": "API error handling best practices: Use try-catch blocks, return proper HTTP status codes (400 for client errors, 500 for server errors), provide clear error messages, log errors for debugging",
-                "category": "best_practices",
-                "metadata": {"type": "best_practices", "domain": "api_design"}
-            }
-        ]
+    def _save_memory_data(self, data: Dict[str, Any]):
+        """保存记忆数据"""
+        with open(self.memory_file, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
 
-        # 转换为VectorDocument并添加
-        docs = []
-        for knowledge in golden_knowledge:
-            doc = VectorDocument(
-                id=knowledge["id"],
-                text=knowledge["text"],
-                metadata={
-                    "category": knowledge["category"],
-                    **knowledge["metadata"]
-                }
-            )
-            docs.append(doc)
-
-        await self.vector_store.add_documents(docs)
-
-    async def run(self, command: str, **kwargs: Any) -> str:
-        """执行记忆操作"""
-        # 确保黄金知识已初始化
-        await self._ensure_golden_knowledge()
-
+    async def run(self, command: str, **kwargs) -> str:
+        """
+        执行记忆工具命令
+        
+        支持的命令：
+        - save: 保存知识片段
+        - search: 搜索知识片段  
+        - list_categories: 列出所有分类
+        - delete: 删除知识片段
+        
+        Args:
+            command: 命令类型
+            **kwargs: 命令参数
+            
+        Returns:
+            执行结果
+        """
         if command == "save":
-            return await self._save_memory(**kwargs)
+            return await self._save_knowledge(
+                content=kwargs.get("content", ""),
+                category=kwargs.get("category", "general"),
+                title=kwargs.get("title", "")
+            )
         elif command == "search":
-            return await self._search_memories(**kwargs)
-        elif command == "add_knowledge":
-            return await self._add_knowledge(**kwargs)
+            return await self._search_knowledge(
+                query=kwargs.get("query", ""),
+                category=kwargs.get("category", None),
+                limit=kwargs.get("limit", 5)
+            )
         elif command == "list_categories":
-            return await self._list_categories(**kwargs)
+            return await self._list_categories()
         elif command == "delete":
-            return await self._delete_memory(**kwargs)
+            return await self._delete_knowledge(
+                title=kwargs.get("title", ""),
+                category=kwargs.get("category", "")
+            )
         else:
-            return f"Error: Unknown command '{command}'"
+            return f"未知命令: {command}. 支持的命令: save, search, list_categories, delete"
 
-    async def _save_memory(self, text: str = None, category: str = "general", **kwargs) -> str:
-        """保存记忆"""
-        if not text:
-            return "Error: 'text' is required for save operation"
+    async def _save_knowledge(self, content: str, category: str, title: str) -> str:
+        """保存知识片段"""
+        if not content.strip():
+            return "错误：内容不能为空"
 
-        # 生成唯一ID
-        import hashlib
-        memory_id = hashlib.md5(f"{text}_{category}_{self._get_timestamp()}".encode()).hexdigest()[:8]
+        if not title.strip():
+            title = content[:50] + "..." if len(content) > 50 else content
 
-        doc = VectorDocument(
-            id=memory_id,
-            text=text,
-            metadata={
-                "category": category,
-                "timestamp": self._get_timestamp(),
-                "type": "user_memory"
-            }
-        )
+        data = self._load_memory_data()
 
-        success = await self.vector_store.add_documents([doc])
-        return "Memory saved." if success else "Error: Failed to save memory"
+        if category not in data:
+            data[category] = {}
 
-    async def _search_memories(self, query: str = None, limit: int = 3, **kwargs) -> str:
-        """搜索记忆（向量化搜索）"""
-        if not query:
-            return "Error: 'query' is required for search operation"
-
-        results = await self.vector_store.search(query, k=limit)
-
-        if not results:
-            return f"No relevant memories found for: '{query}'"
-
-        # 格式化结果
-        formatted_results = []
-        for doc in results:
-            category = doc.metadata.get("category", "unknown")
-            text_preview = doc.text[:200] + ("..." if len(doc.text) > 200 else "")
-            formatted_results.append(f"[{category}] {text_preview}")
-
-        return f"Found {len(results)} relevant memories:\n" + "\n\n".join(formatted_results)
-
-    async def _add_knowledge(self, knowledge_type: str = None, **kwargs) -> str:
-        """批量添加特定类型的知识"""
-        if not knowledge_type:
-            return "Error: 'knowledge_type' is required for add_knowledge operation"
-
-        # 预定义的知识库
-        knowledge_bases = {
-            "api_patterns": [
-                "RESTful API design: Use proper HTTP methods (GET for read, POST for create, PUT for update, DELETE for remove)",
-                "API versioning: Use URL versioning like /api/v1/ or header-based versioning",
-                "API pagination: Use limit/offset or cursor-based pagination for large datasets"
-            ],
-            "debugging_tips": [
-                "Network debugging: Check browser dev tools Network tab, verify request/response headers and status codes",
-                "Database debugging: Check connection strings, verify table/column names, review query syntax",
-                "Frontend debugging: Use browser console, check for JavaScript errors, verify component state updates"
-            ],
-            "tech_specs": [
-                "Python virtual environments: python -m venv venv && source venv/bin/activate (Linux/Mac) or venv\\Scripts\\activate (Windows)",
-                "Docker basics: docker build -t name . && docker run -p 8000:8000 name",
-                "Git workflow: git add . && git commit -m 'message' && git push origin branch"
-            ],
-            "best_practices": [
-                "Code organization: Separate concerns, use meaningful names, write self-documenting code",
-                "Security practices: Validate inputs, sanitize outputs, use HTTPS, never commit secrets",
-                "Testing strategy: Write unit tests, integration tests, and end-to-end tests"
-            ]
+        data[category][title] = {
+            "content": content,
+            "title": title,
+            "category": category
         }
 
-        if knowledge_type not in knowledge_bases:
-            return f"Error: Unknown knowledge type '{knowledge_type}'"
+        self._save_memory_data(data)
+        return f"已保存知识片段 '{title}' 到分类 '{category}'"
 
-        # 添加知识到向量存储
-        docs = []
-        knowledge_items = knowledge_bases[knowledge_type]
+    async def _search_knowledge(self, query: str, category: str = None, limit: int = 5) -> str:
+        """搜索知识片段"""
+        if not query.strip():
+            return "错误：搜索查询不能为空"
 
-        for i, item in enumerate(knowledge_items):
-            doc = VectorDocument(
-                id=f"{knowledge_type}_{i}_{self._get_timestamp()}",
-                text=item,
-                metadata={
-                    "category": knowledge_type,
-                    "type": "predefined_knowledge",
-                    "timestamp": self._get_timestamp()
-                }
-            )
-            docs.append(doc)
+        data = self._load_memory_data()
+        results = []
 
-        success = await self.vector_store.add_documents(docs)
-        return f"Added {len(docs)} {knowledge_type} entries." if success else "Error: Failed to add knowledge"
+        # 简单的关键词匹配搜索
+        query_lower = query.lower()
 
-    async def _list_categories(self, **kwargs) -> str:
-        """列出所有记忆类别"""
-        # 简单实现：搜索所有文档并提取类别
-        all_docs = await self.vector_store.search("", k=100)  # 获取大量文档来统计类别
+        for cat_name, items in data.items():
+            if category and cat_name != category:
+                continue
 
-        categories = set()
-        for doc in all_docs:
-            category = doc.metadata.get("category", "unknown")
-            categories.add(category)
+            for title, item in items.items():
+                content = item.get("content", "").lower()
+                title_lower = title.lower()
 
-        if not categories:
-            return "No memory categories found."
+                if query_lower in content or query_lower in title_lower:
+                    results.append({
+                        "title": title,
+                        "category": cat_name,
+                        "content": item.get("content", "")[:200] + "..." if len(
+                            item.get("content", "")) > 200 else item.get("content", "")
+                    })
 
-        return f"Available categories: {', '.join(sorted(categories))}"
+        if not results:
+            return f"未找到与 '{query}' 相关的知识片段"
 
-    async def _delete_memory(self, memory_id: str = None, **kwargs) -> str:
-        """删除指定记忆"""
-        if not memory_id:
-            return "Error: 'memory_id' is required for delete operation"
+        # 限制结果数量
+        results = results[:limit]
 
-        success = await self.vector_store.delete_documents([memory_id])
-        return "Memory deleted." if success else "Error: Failed to delete memory or memory not found"
+        result_text = f"找到 {len(results)} 个相关知识片段:\n\n"
+        for i, item in enumerate(results, 1):
+            result_text += f"{i}. 【{item['category']}】{item['title']}\n"
+            result_text += f"   {item['content']}\n\n"
 
-    @staticmethod
-    def _get_timestamp() -> str:
-        """获取当前时间戳"""
-        from datetime import datetime
-        return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        return result_text
+
+    async def _list_categories(self) -> str:
+        """列出所有分类"""
+        data = self._load_memory_data()
+
+        if not data:
+            return "暂无保存的知识分类"
+
+        result = "知识分类列表:\n\n"
+        for category, items in data.items():
+            result += f"📁 {category} ({len(items)} 个项目)\n"
+
+        return result
+
+    async def _delete_knowledge(self, title: str, category: str) -> str:
+        """删除知识片段"""
+        if not title.strip() or not category.strip():
+            return "错误：标题和分类都不能为空"
+
+        data = self._load_memory_data()
+
+        if category not in data:
+            return f"分类 '{category}' 不存在"
+
+        if title not in data[category]:
+            return f"在分类 '{category}' 中未找到标题为 '{title}' 的知识片段"
+
+        del data[category][title]
+
+        # 如果分类为空，删除分类
+        if not data[category]:
+            del data[category]
+
+        self._save_memory_data(data)
+        return f"已删除知识片段 '{title}' (分类: {category})"

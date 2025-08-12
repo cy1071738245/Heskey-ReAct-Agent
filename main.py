@@ -3,14 +3,11 @@ import os
 
 from agent.programming_agent import ProgrammingAgent
 from core.llm_adapters import OpenAIAdapter
+from prompts.templates import BACKEND_SPECIFICATION_PYTHON, FRONTEND_SPECIFICATION_REACT
 
-if __name__ == '__main__':
-    os.environ["OPENAI_API_KEY"] = "sk-kQKMTKyEQA7X6eZ_AR72Cqvb2o7NgskyrKG9UdPqUPD8zu-_HeVs5Nie0_M"
-    os.environ["OPENAI_API_BASE"] = "http://223.106.234.3:18273/v1"
-    os.environ["OPENAI_MODEL"] = "gpt-4.1"
 
-    os.environ["TAVILY_API_KEY"] = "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"
-
+async def main():
+    # 初始化LLM
     llm = OpenAIAdapter(
         model=os.getenv("OPENAI_MODEL"),
         temperature=0.1,
@@ -18,9 +15,29 @@ if __name__ == '__main__':
         base_url=os.getenv("OPENAI_API_BASE")
     )
 
+    # 创建编程Agent，配备文件系统上下文管理
     agent = ProgrammingAgent(llm=llm,
                              plan_output_file="/Users/cy/Downloads/project/plan.md",
                              workspace="/Users/cy/Downloads/project")
-    user_request = "写一个简单的hello world前后端项目\n\n"
-    result = asyncio.run(agent.invoke(user_request=user_request, max_iterations=500))
-    print(result)
+
+    # 简洁的用户请求，不再包含硬编码的技术规范
+    user_request = f"""写一个简单的hello world前后端项目。
+
+项目要求：
+{BACKEND_SPECIFICATION_PYTHON}
+{FRONTEND_SPECIFICATION_REACT}
+"""
+
+    print("\n" + "=" * 60)
+    # 执行任务
+    result = await agent.invoke(user_request, max_iterations=500, verbose=True)
+    print("\n" + "=" * 60)
+
+    return result
+
+
+if __name__ == "__main__":
+    os.environ["OPENAI_API_KEY"] = "sk-kQKMTKyEQA7X6eZ_AR72Cqvb2o7NgskyrKG9UdPqUPD8zu-_HeVs5Nie0_M"
+    os.environ["OPENAI_API_BASE"] = "http://223.106.234.3:18273/v1"
+    os.environ["OPENAI_MODEL"] = "gpt-4.1"
+    asyncio.run(main())
