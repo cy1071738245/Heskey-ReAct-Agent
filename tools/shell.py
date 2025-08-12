@@ -106,6 +106,7 @@ class ShellTool(BaseTool):
 
     def _is_long_running_command(self, command: str) -> bool:
         """检查命令是否为长期运行服务命令"""
+
         # 排除初始化和安装类命令，这些不是长期运行服务
         initialization_patterns = [
             r'npm\s+create',  # npm create xxx
@@ -119,8 +120,19 @@ class ShellTool(BaseTool):
             r'bundle\s+install',  # bundle install (Ruby)
         ]
 
-        # 如果命令匹配初始化模式，直接返回False
-        for pattern in initialization_patterns:
+        # 排除构建和测试类命令，这些是短期任务
+        build_patterns = [
+            r'npm\s+run\s+build',  # npm run build
+            r'npm\s+run\s+test',  # npm run test
+            r'yarn\s+build',  # yarn build
+            r'yarn\s+test',  # yarn test
+            r'vite\s+build',  # vite build
+            r'next\s+build',  # next build
+            r'nuxt\s+build',  # nuxt build
+        ]
+
+        # 如果命令匹配初始化或构建模式，直接返回False
+        for pattern in initialization_patterns + build_patterns:
             if re.search(pattern, command, re.IGNORECASE):
                 return False
 
@@ -137,8 +149,14 @@ class ShellTool(BaseTool):
         command_hash = hashlib.md5(command.encode()).hexdigest()[:8]
         log_file = os.path.join(self._work_dir, f"service_{timestamp}_{command_hash}.log")
 
-        # 使用nohup运行后台任务，并重定向输出
-        background_cmd = f"nohup {command} > {log_file} 2>&1 &"
+        # 对于复合命令（包含&&, ||, ;等），需要用bash -c包装
+        if any(op in command for op in ['&&', '||', ';', '|']):
+            # 使用bash -c确保复合命令能正确执行
+            background_cmd = f"nohup bash -c '{command}' > {log_file} 2>&1 &"
+        else:
+            # 直接使用nohup
+            background_cmd = f"nohup {command} > {log_file} 2>&1 &"
+
         return background_cmd, log_file
 
     def _check_service_logs(self, log_file: str, command: str) -> str:

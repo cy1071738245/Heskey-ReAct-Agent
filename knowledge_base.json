@@ -131,5 +131,16 @@
       "domain": "database"
     },
     "vector": null
+  },
+  {
+    "id": "cors_configuration_complete",
+    "text": "前后端分离项目CORS跨域配置完整方案：\n\n**FastAPI后端配置 (必须):**\n```python\nfrom fastapi import FastAPI\nfrom fastapi.middleware.cors import CORSMiddleware\n\napp = FastAPI()\n\n# CORS中间件配置\napp.add_middleware(\n    CORSMiddleware,\n    allow_origins=[\"http://localhost:5173\", \"http://127.0.0.1:5173\"],  # Vite默认端口\n    allow_credentials=True,\n    allow_methods=[\"GET\", \"POST\", \"PUT\", \"DELETE\", \"OPTIONS\"],\n    allow_headers=[\"*\"],\n)\n\n# 开发环境可使用: allow_origins=[\"*\"]\n```\n\n**React前端API配置:**\n```typescript\n// API配置文件 (src/api/config.ts)\nexport const API_BASE_URL = 'http://localhost:8000/api';\n\n// API调用示例\nconst apiCall = async (endpoint: string) => {\n  const response = await fetch(`${API_BASE_URL}${endpoint}`);\n  return response.json();\n};\n```\n\n**常见问题排查:**\n1. 确认端口匹配: 前端5173, 后端8000\n2. 检查URL协议: http vs https\n3. 验证CORS中间件位置: 应在路由定义之前\n4. 开发环境调试: 浏览器网络选项卡查看预检请求\n\n**生产环境安全配置:**\n- 明确指定allow_origins域名，不使用通配符\n- 根据需要限制allow_methods和allow_headers\n- 考虑使用环境变量管理CORS配置",
+    "metadata": {
+      "category": "technical_solutions",
+      "type": "configuration_guide",
+      "domain": "fullstack",
+      "complexity": "intermediate"
+    },
+    "vector": null
   }
 ]

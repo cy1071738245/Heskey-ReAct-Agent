@@ -129,6 +129,19 @@ project-root/
 ## API设计
 <!-- RESTful接口设计规范和文档 -->
 
+### CORS跨域配置 (重要)
+前后端分离项目必须正确配置CORS中间件：
+- **开发环境**: 允许Vite开发服务器端口（5173）访问
+- **生产环境**: 明确指定允许的前端域名
+- **配置位置**: 在`backend/main.py`中添加CORSMiddleware
+- **关键参数**: allow_origins, allow_methods, allow_headers
+
+### API端点规范
+- 使用RESTful设计原则
+- 统一的URL路径格式（/api/资源名复数）
+- 正确的HTTP方法映射
+- 标准的状态码返回
+
 ## 关键决策
 <!-- 重要的架构决策及理由 -->
 """

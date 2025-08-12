@@ -20,7 +20,6 @@ async def main():
                              plan_output_file="/Users/cy/Downloads/project/plan.md",
                              workspace="/Users/cy/Downloads/project")
 
-    # 简洁的用户请求，不再包含硬编码的技术规范
     user_request = f"""写一个简单的hello world前后端项目。
 
 项目要求：
@@ -37,7 +36,7 @@ async def main():
 
 
 if __name__ == "__main__":
-    os.environ["OPENAI_API_KEY"] = "sk-kQKMTKyEQA7X6eZ_AR72Cqvb2o7NgskyrKG9UdPqUPD8zu-_HeVs5Nie0_M"
-    os.environ["OPENAI_API_BASE"] = "http://223.106.234.3:18273/v1"
-    os.environ["OPENAI_MODEL"] = "gpt-4.1"
+    os.environ["OPENAI_API_KEY"] = "ms-8897375b-d911-4e1d-8816-2b2aa6d7fcd8"
+    os.environ["OPENAI_API_BASE"] = "https://api-inference.modelscope.cn/v1"
+    os.environ["OPENAI_MODEL"] = "ZhipuAI/GLM-4.5"
     asyncio.run(main())
