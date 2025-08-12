@@ -12,6 +12,7 @@ from typing import List, Optional, Dict, Any
 
 from langchain_core.messages import HumanMessage
 
+from core.context_builder import ContextBuilder
 from core.plan_manager import PlanManager
 from core.types import BaseTool, BaseLLM
 from graph.state import AgentState
@@ -29,40 +30,46 @@ class PlanningAgent:
     - 自动将复杂任务分解为可执行的步骤
     - 使用工具执行具体操作
     - 跟踪任务进度并生成报告
+    - 支持不同类型的上下文构建策略
     """
 
     def __init__(
             self,
             llm: BaseLLM,
+            plan_manager: PlanManager,
             system_prompt_config: PlanningSystemPromptConfig = None,
             additional_tools: List[BaseTool] = None,
-            plan_output_file: str = "plan.md"
+            context_builder: Optional[ContextBuilder] = None
     ):
         """
         初始化规划代理
 
         Args:
             llm: OpenAI聊天模型实例
+            plan_manager: 规划管理器
             system_prompt_config: 系统提示词配置项
             additional_tools: 额外的工具列表（除了内置的planning和terminate工具）
-            plan_output_file: 计划输出文件路径
+            context_builder: 上下文构建器（可选），用于专用上下文构建策略
         """
         if system_prompt_config is None:
             system_prompt_config = PlanningSystemPromptConfig()
         self.llm = llm
-        self.plan_manager = PlanManager(output_file=plan_output_file)
+        self.plan_manager = plan_manager
+        self.context_builder = context_builder
+
         # 构建工具列表：核心工具 + 额外工具
         self.tools = self._build_tool_list(additional_tools or [])
         self.system_prompt = create_planning_system_prompt(role_definition=system_prompt_config.role_definition,
                                                            task_context=system_prompt_config.task_context,
                                                            available_tools=self.tools)
 
-        # 构建工作流图
+        # 构建工作流图，传递上下文构建器
         self.workflow = build_planning_agent_workflow_graph(
             llm=self.llm,
             tools=self.tools,
             system_prompt=self.system_prompt,
-            plan_manager=self.plan_manager
+            plan_manager=self.plan_manager,
+            context_builder=self.context_builder
         )
 
     def _build_tool_list(self, additional_tools: List[BaseTool]) -> List[BaseTool]:
@@ -99,6 +106,8 @@ class PlanningAgent:
         """
         if verbose:
             print(f"\n🚀 开始执行任务: {user_request}")
+            context_type = self.context_builder.get_builder_type() if self.context_builder else "traditional"
+            print(f"📋 上下文策略: {context_type}")
             print("=" * 60)
 
         # 初始化状态
@@ -107,7 +116,8 @@ class PlanningAgent:
             "plan": None,
             "th_count": 0,
             "is_finished": False,
-            "final_output": None
+            "final_output": None,
+            "scratchpad": []
         }
 
         iteration = 0

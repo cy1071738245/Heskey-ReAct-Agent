@@ -24,7 +24,7 @@ class PlanManager:
         parsed_steps = [Step(id=i, description=desc) for i, desc in enumerate(steps)]
         self._plan = Plan(title=title, user_request=user_request, steps=parsed_steps)
         self.write_to_markdown()
-        return f"Plan '{title}' created with ID {self._plan.id} and {len(steps)} steps."
+        return "Plan created."
 
     def get(self) -> str:
         """Corresponds to the 'get' command."""
@@ -52,7 +52,7 @@ class PlanManager:
         step.status = status
         step.result = result
         self.write_to_markdown()
-        return f"Step {step_id} of plan {self._plan.id} has been marked as '{status}'."
+        return "OK"
 
     def insert(self, step_id: int, step_description: str) -> str:
         """Inserts a new step after a given step_id and renumbers subsequent steps."""
@@ -69,7 +69,7 @@ class PlanManager:
             self._plan.steps[i].id = i
 
         self.write_to_markdown()
-        return f"New step inserted after step {step_id}. Plan has been updated and renumbered."
+        return "OK"
 
     def update(self, plan_title: str = None, plan_user_request: str = None,
                step_id: int = None, step_description: str = None) -> str:
@@ -103,7 +103,7 @@ class PlanManager:
             return "Error: No valid update parameters provided."
 
         self.write_to_markdown()
-        return f"Plan {self._plan.id} updated successfully. Changes: {'; '.join(updates)}"
+        return "OK"
 
     def list(self) -> str:
         """Corresponds to the 'list' command."""
@@ -156,8 +156,7 @@ class PlanManager:
                 step.id = i
 
             self.write_to_markdown()
-            return f"Step {step_id} ('{deleted_step.description}') has been deleted from plan {self._plan.id}." \
-                   f"Remaining steps have been renumbered."
+            return "OK"
 
     def get_status_summary_for_prompt(self) -> str:
         """A helper method to generate a status summary for the agent's prompt."""

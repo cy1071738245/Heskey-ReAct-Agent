@@ -77,103 +77,30 @@ def create_planning_system_prompt(
 # =============================================================================
 
 NEXT_STEP_PROMPT_TEMPLATE = """
-## 💡 自我反思与行动决策阶段
-
-基于完整的对话历史和当前任务状态，进行一次严格的自我评估，然后选择唯一、最合乎逻辑的下一步行动。
-
----
-
-### 第一部分：状态评估
-
-*在做出任何决定之前，你必须有条不紊地回答以下关键问题。*
-
-**1. 计划存在性检查:**
-   - **是否存在一个激活的计划？**
-     - **是：** 继续检查当前步骤的进度。
-     - **否：** 必须创建一个新计划。这是你的最高优先级。
-
-**2. 当前步骤状态分析:**
-   - **`not_started` (⏳)：** 该步骤尚未开始，已准备好被执行。
-   - **`in_progress` (➡️)：** 该步骤正在进行中，需要继续或完成当前操作。
-   - **`completed` (✅)：** 该步骤已成功完成，应推进到下一步。
-   - **`failed` (❌)：** 该步骤执行失败，需要分析原因并调整策略。
-
-**3. 计划调整必要性:**
-   - **计划是否需要修改？**
-     - **错误恢复：** 某步骤失败，需要调整后续步骤或修复问题。
-     - **需求变更：** 用户请求发生变化，计划需要相应更新。
-     - **效率优化：** 发现更高效的执行路径，值得优化计划结构。
-     - **正常推进：** 一切按计划进行，无需调整。
-
----
-
-### 第二部分：行动决策矩阵
-
-*基于状态评估，从以下场景中选择最合适的行动路径。*
-
-#### **场景A：计划创建**
-   - **触发条件：** 无活跃计划存在
-   - **执行策略：**
-     - 深入理解用户需求和技术要求
-     - 设计逻辑清晰、依赖明确的步骤序列
-     - 考虑风险因素和应急方案
-     - **关键：** 每个步骤都应该是具体的、可执行的动作描述
-
-#### **场景B：进度跟踪与状态查询**
-   - **触发条件：** 需要了解当前执行状态
-   - **可用命令：**
-     - `get_next_step`: 获取下一个待执行步骤
-     - `list`: 查看所有步骤的状态概览
-     - `get`: 获取完整的计划详情
-
-#### **场景C：步骤执行与状态更新**
-   - **触发条件：** 完成具体工作后需要记录结果
-   - **状态标记策略：**
-     - 使用 `mark_step` 更新步骤状态
-     - `completed`: 步骤成功完成，记录详细结果
-     - `failed`: 步骤执行失败，记录错误信息
-     - `in_progress`: 步骤部分完成，需要继续
-
-#### **场景D：动态计划调整**
-   - **触发条件：** 计划需要修改或优化
-   - **调整命令：**
-     - 使用 `insert`: 插入新步骤
-     - 使用 `update` 修改计划标题或步骤描述
-     - 使用 `delete` 移除不再需要的步骤
-     - 重新评估剩余步骤的执行策略
-     
-#### **场景E：计划完成**
-   - **触发条件：** 计划中的所有任务均已成功完成
-   - **执行工具：**
-     - 必须调用 `terminate`工具来结束当前计划
-
----
-
-### 第三部分：工具选择指南 🔧
-
-*基于你的决策，选择合适的工具和命令。*
-
-#### **Planning 工具命令集**
-- **`create`** → 创建全新的任务计划（必需参数：title, user_request, steps）
-- **`get_next_step`** → 获取下一个待执行的步骤信息
-- **`mark_step`** → 更新步骤状态（参数：step_id, status, result）
-- **`get`** → 检索当前计划的完整详情
-- **`list`** → 显示所有步骤的状态概览
-- **`insert`** → 插入一个新步骤
-- **`update`** → 修改计划标题或特定步骤描述
-- **`delete`** → 删除指定步骤（需要step_id）
-
-#### **其他执行工具**
-- **任务执行工具** → 根据步骤要求选择
-- **`terminate`** → 当所有步骤标记为 `completed` 时结束任务
-- **其他工具** → 参考工具列表，根据需要选择
-
----
-
-**当前计划状态:**
+## Current Plan Status:
 {plan_status}
 
-**现在轮到你了。按照以上框架分析当前状况，做出决策，然后执行单一、明确的下一步行动（必须给出明确的工具调用行动，不能直接给出答案）。**
+---
+
+## Next Action Guide:
+- No Plan? → Call `planning.create`
+- Step Failed? → Analyze error, call `planning.update` or `insert` 
+- Step Succeeded? → Call `planning.mark_step`
+- All Complete? → Call `terminate`
+- Need Info? → Call `planning.get_next_step` or `planning.list`
+
+## Planning Commands:
+- `create` → New plan (title, user_request, steps)
+- `get_next_step` → Next pending step
+- `mark_step` → Update status (step_id, status, result) 
+- `insert` → Add step after step_id
+- `update` → Modify plan/step
+- `list` → View all steps
+- `get` → Full plan details
+
+**Status Options:** not_started, in_progress, completed, failed
+
+**Execute single action now.**
 """
 
 TASK_CONTEXT_SOFTWARE_ENGINEERING = """

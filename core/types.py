@@ -4,6 +4,10 @@ from typing import Dict, Any, List
 
 from langchain_core.messages import BaseMessage
 
+# 上下文管理相关常量
+MAX_MESSAGES_BEFORE_SUMMARY = 20  # 超过此数量的消息将触发摘要
+MAX_CONTEXT_TOKENS = 8000  # Token数阈值，超过时触发摘要
+
 
 class AgentStateEnum(Enum):
     IDLE = "IDLE"
@@ -52,5 +56,13 @@ class BaseLLM(ABC):
         Asynchronously invokes the LLM with a list of messages.
         The implementation must ensure the returned message is a standardized
         LangChain message object (e.g., AIMessage with .tool_calls).
+        """
+        pass
+
+    @abstractmethod
+    async def summarize_messages(self, messages: List[BaseMessage]) -> str:
+        """
+        Summarizes a list of messages into a concise summary.
+        Used for context window management.
         """
         pass

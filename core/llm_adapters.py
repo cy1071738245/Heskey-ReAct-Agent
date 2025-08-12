@@ -55,8 +55,8 @@ class OpenAIAdapter(BaseLLM):
             if "400" in str(e):
                 self._need_convert = True
                 print(f"⚠️  Standard API call failed (likely compatibility issue). "
-                      f"Retrying with converted message format for {self._client.model_name}...")
-
+                      f"Retrying with converted message format for {self._client.model_name}...\n"
+                      f"Original error: {e}")
                 try:
                     converted_messages = self._convert_messages_for_proxy(messages)
                     response = await self._bound_client.ainvoke(converted_messages)
@@ -136,6 +136,42 @@ class OpenAIAdapter(BaseLLM):
 
         return converted
 
+    async def summarize_messages(self, messages: List[BaseMessage]) -> str:
+        """
+        将消息列表摘要为简洁的文本
+        """
+        if not messages:
+            return "No messages to summarize."
+
+        # 构建摘要请求
+        summary_request = [
+            SystemMessage(
+                content="Please summarize the following conversation in 1-2 sentences, "
+                        "focusing on the main task and current progress."),
+            HumanMessage(content=f"Conversation to summarize:\n{self._format_messages_for_summary(messages)}")
+        ]
+
+        # 使用未绑定工具的客户端进行摘要
+        response = await self._client.ainvoke(summary_request)
+        return response.content
+
+    @staticmethod
+    def _format_messages_for_summary(messages: List[BaseMessage]) -> str:
+        """将消息格式化为摘要用的文本"""
+        formatted = []
+        for msg in messages:
+            if isinstance(msg, HumanMessage):
+                formatted.append(f"Human: {msg.content}")
+            elif isinstance(msg, AIMessage):
+                if hasattr(msg, 'tool_calls') and msg.tool_calls:
+                    tool_names = [tc.get('name', 'unknown') for tc in msg.tool_calls]
+                    formatted.append(f"AI: Called tools: {', '.join(tool_names)}")
+                else:
+                    formatted.append(f"AI: {msg.content}")
+            elif isinstance(msg, ToolMessage):
+                formatted.append(f"Tool {msg.name}: {msg.content[:100]}...")
+        return "\n".join(formatted)
+
 
 class AnthropicAdapter(BaseLLM):
     """
@@ -184,3 +220,39 @@ class AnthropicAdapter(BaseLLM):
             Claude的响应消息
         """
         return await self._bound_client.ainvoke(messages)
+
+    async def summarize_messages(self, messages: List[BaseMessage]) -> str:
+        """
+        将消息列表摘要为简洁的文本
+        """
+        if not messages:
+            return "No messages to summarize."
+
+        # 构建摘要请求
+        summary_request = [
+            SystemMessage(
+                content="Please summarize the following conversation in 1-2 sentences, "
+                        "focusing on the main task and current progress."),
+            HumanMessage(content=f"Conversation to summarize:\n{self._format_messages_for_summary(messages)}")
+        ]
+
+        # 使用未绑定工具的客户端进行摘要
+        response = await self._client.ainvoke(summary_request)
+        return response.content
+
+    @staticmethod
+    def _format_messages_for_summary(messages: List[BaseMessage]) -> str:
+        """将消息格式化为摘要用的文本"""
+        formatted = []
+        for msg in messages:
+            if isinstance(msg, HumanMessage):
+                formatted.append(f"Human: {msg.content}")
+            elif isinstance(msg, AIMessage):
+                if hasattr(msg, 'tool_calls') and msg.tool_calls:
+                    tool_names = [tc.get('name', 'unknown') for tc in msg.tool_calls]
+                    formatted.append(f"AI: Called tools: {', '.join(tool_names)}")
+                else:
+                    formatted.append(f"AI: {msg.content}")
+            elif isinstance(msg, ToolMessage):
+                formatted.append(f"Tool {msg.name}: {msg.content[:100]}...")
+        return "\n".join(formatted)

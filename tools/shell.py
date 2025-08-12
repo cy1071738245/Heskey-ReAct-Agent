@@ -117,13 +117,18 @@ class ShellTool(BaseTool):
                 check=False
             )
 
-            output = f"Exit Code: {result.returncode}\n"
-            if result.stdout:
-                output += f"--- STDOUT ---\n{result.stdout.strip()}\n"
-            if result.stderr:
-                output += f"--- STDERR ---\n{result.stderr.strip()}\n"
-
-            return f"Command executed.\n{output}"
+            # 成功时只返回STDOUT，失败时包含错误信息
+            if result.returncode == 0:
+                if result.stdout:
+                    return result.stdout.strip()
+                else:
+                    return "OK"
+            else:
+                # 失败时返回错误信息
+                output = f"Command failed (Exit Code: {result.returncode})"
+                if result.stderr:
+                    output += f"\nError: {result.stderr.strip()}"
+                return output
 
         except subprocess.TimeoutExpired:
             return f"Error: Command '{command}' timed out after {timeout} seconds."

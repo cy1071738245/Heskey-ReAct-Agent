@@ -80,7 +80,7 @@ class CodeEditorTool(BaseTool):
 
             if action == "create_or_overwrite":
                 self._write_lines(safe_path, [line + '\n' for line in code_block.split('\n')])
-                return f"File '{path}' created/overwritten successfully."
+                return "File written."
 
             lines = self._read_lines(safe_path)
             new_code_lines = [line + '\n' for line in code_block.split('\n')]
@@ -88,7 +88,7 @@ class CodeEditorTool(BaseTool):
             if action == "append":
                 lines.extend(new_code_lines)
                 self._write_lines(safe_path, lines)
-                return f"Code appended to '{path}' successfully."
+                return "OK"
 
             if start_line is None:
                 return f"Error: 'start_line' is required for action '{action}'."
@@ -101,7 +101,7 @@ class CodeEditorTool(BaseTool):
                     return f"Error: Insert line number {start_line} is out of bounds for file '{path}' with {len(lines)} lines."
                 lines[start_index:start_index] = new_code_lines
                 self._write_lines(safe_path, lines)
-                return f"Code inserted at line {start_line} in '{path}' successfully."
+                return "OK"
 
             if end_line is None:
                 end_line = start_line  # Default to a single line replacement/deletion
@@ -114,12 +114,12 @@ class CodeEditorTool(BaseTool):
             if action == "replace_block":
                 lines[start_index:end_index] = new_code_lines
                 self._write_lines(safe_path, lines)
-                return f"Code block from line {start_line} to {end_line} in '{path}' replaced successfully."
+                return "OK"
 
             if action == "delete_block":
                 del lines[start_index:end_index]
                 self._write_lines(safe_path, lines)
-                return f"Code block from line {start_line} to {end_line} in '{path}' deleted successfully."
+                return "OK"
 
         except PermissionError as e:
             return f"Error: {e}"

@@ -1,7 +1,8 @@
-from typing import List
+from typing import List, Optional
 
 from langgraph.graph import StateGraph, END
 
+from core.context_builder import ContextBuilder
 from core.plan_manager import PlanManager
 from core.tool_collection import ToolCollection
 from core.types import BaseTool, BaseLLM
@@ -16,20 +17,38 @@ def build_planning_agent_workflow_graph(
         tools: List[BaseTool],
         system_prompt: str,
         plan_manager: PlanManager,
+        context_builder: Optional[ContextBuilder] = None,
 ):
     """
-    Builds and compiles the LangGraph workflow with corrected dependencies.
+    构建和编译LangGraph工作流图
+    
+    Args:
+        llm: 大语言模型实例
+        tools: 工具列表
+        system_prompt: 系统提示词
+        plan_manager: 计划管理器
+        context_builder: 上下文构建器（可选），如果提供将用于专用上下文构建
+    
+    Returns:
+        编译后的工作流图
     """
     # 1. 初始化工具集合
     tool_collection = ToolCollection(tools)
 
-    # 2. 初始化节点类的实例
-    agent_node = PlanningAgentNode(llm, tool_collection, system_prompt, plan_manager)
+    # 2. 初始化节点类的实例，传入上下文构建器
+    agent_node = PlanningAgentNode(
+        llm=llm,
+        tools=tool_collection,
+        system_prompt=system_prompt,
+        plan_manager=plan_manager,
+        context_builder=context_builder
+    )
     action_node = ActionNode(tool_collection)
 
-    # 3. None
+    # 3. 获取节点方法
     think = agent_node.think
     act = action_node.execute_tools
+
     # 4. 初始化图
     workflow = StateGraph(AgentState)
 

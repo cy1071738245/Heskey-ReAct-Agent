@@ -1,6 +1,7 @@
 import os
 
 from agent.planning_agent import PlanningAgent
+from core.plan_manager import PlanManager
 from core.types import BaseLLM
 from prompts.templates import PlanningSystemPromptConfig
 from tools.search import SearchTool
@@ -21,5 +22,5 @@ class Assistant(PlanningAgent):
             llm=llm,
             system_prompt_config=PlanningSystemPromptConfig(role_definition="你是一个智能问答助手"),
             additional_tools=[SearchTool(api_key=tvy_api_key)],
-            plan_output_file=plan_output_file
+            plan_manager=PlanManager(output_file=plan_output_file)
         )

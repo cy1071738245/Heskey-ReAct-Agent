@@ -1,0 +1,135 @@
+[
+  {
+    "id": "python_fastapi_complete_spec",
+    "text": "\n---\n### **后端技术实现规范 (Python / FastAPI)**\n\n这是一套用于构建健壮、可扩展应用的**推荐性最佳实践**。在实现用户指定的业务需求时，你应该**尽可能地遵循**这些规范，但同时也要**根据任务的实际复杂度进行合理取舍**。\n\n**🌟 适应性原则 (Principle of Adaptability):**\n- **对于简单任务** (如单个无状态API端点)，你可以采用最直接的实现方式，**不必**强制引入所有分层和组件。\n- **对于复杂任务** (如涉及用户数据、认证、多模块交互)，则应**严格遵循**以下模块化和安全规范。\n\n**1. API 设计与路由 (推荐):**\n   - **风格:** 所有API端点必须遵循 **RESTful** 设计原则。\n   - **路径:** 使用逻辑清晰、名词复数形式的URL路径（例如 `/api/users`, `/api/articles`）。\n   - **操作:** 使用正确的HTTP方法（`GET`, `POST`, `PUT`, `DELETE`）来对应CRUD操作。\n   - **注册路由:** API端点必须在`main.py`中注册为FastAPI应用的路由。\n\n**2. 数据建模与验证 (按需使用):**\n   - **简单场景:** 对于没有数据库交互的API，你只需要在路由函数中定义Pydantic模型即可。\n   - **复杂场景:** 当涉及持久化数据时，**强烈推荐**将`schemas.py`和`models.py`分离开来。\n   - **严格分层:**\n     - **`schemas.py`:** 用于定义API层的数据形状（请求体、响应体）。必须为每个资源创建`Create`、`Update`和`Read`模型。\n     - **`models.py`:** 用于定义数据库层的ORM模型（如SQLAlchemy）。\n   - **数据验证:** 充分利用Pydantic的类型注解和验证器进行输入数据的严格验证。\n   - **敏感数据过滤:** 绝不能在API响应模型中包含密码哈希、盐或其他敏感字段。\n\n**3. 认证与授权 (按需使用):**\n   - **适用性:** **仅在**用户需求明确要求用户系统或受保护的资源时，才实现基于JWT的认证。\n   - **机制:** 对需要保护的端点，必须采用基于 **JWT (JSON Web Token)** 和 **OAuth2PasswordBearer** 的认证机制。\n   - **安全:** 密码存储必须使用`passlib`与`bcrypt`进行加盐哈希。\n\n**4. 数据库交互 (按需使用):**\n   - **适用性:** **仅在**需要数据持久化时，才引入SQLAlchemy ORM和`crud.py`层。\n   - **ORM优先:** 使用SQLAlchemy ORM与数据库进行交互，避免直接编写原生SQL。\n   - **会话管理:** 通过FastAPI的依赖注入系统（`Depends`）来管理数据库会话的生命周期。\n   - **CRUD层:** 将所有数据库操作逻辑封装在独立的`crud.py`文件中，以保持路由函数的整洁。\n\n**5. 项目结构与代码组织:**\n   - **模块化:** 必须将项目代码拆分为独立的、职责清晰的模块：\n     - `main.py`: FastAPI应用实例和顶层路由。\n     - `routers/`: 存放不同资源的API路由（`APIRouter`）。\n     - `core/`: 存放配置、数据库连接等核心逻辑。\n     - `services/` 或 `crud/`: 存放业务逻辑或数据库操作。\n     - `models/` 和 `schemas/`: 存放数据模型。\n   - **依赖注入:** 使用FastAPI的`Depends`来管理依赖关系。\n\n**6. 错误处理 (推荐):**\n   - 使用`HTTPException`为所有可预见的错误（如资源未找到、权限不足、验证失败）返回标准的HTTP状态码（`404`, `403`, `422`）和清晰的JSON错误信息。\n\n**7. 可执行交付:**\n   - 通常是在主文件（如`main.py`）中包含一个 `if __name__ == \"__main__\":` 块来启动服务。\n        \n---\n",
+    "metadata": {
+      "category": "tech_specifications",
+      "type": "framework_specification",
+      "language": "python",
+      "framework": "fastapi",
+      "domain": "backend",
+      "complexity": "complete"
+    },
+    "vector": null
+  },
+  {
+    "id": "react_complete_spec",
+    "text": "\n---\n### **前端技术实现规范 (React)**\n\n这是一套用于构建现代、高性能应用的**推荐性最佳实践**。你应该**尽可能地遵循**这些规范，但也要**根据任务的实际复杂度进行合理取舍**。\n\n**🌟 适应性原则 (Principle of Adaptability):**\n- **对于简单组件或页面** (如静态展示页面)，你可以使用最基础的React特性。\n- **对于复杂应用** (如涉及全局状态、表单、数据交互)，则应**严格遵循**以下架构和库的建议。\n\n**1. 项目初始化与架构 (推荐):**\n   - **构建工具:** 使用 `Vite` 来创建和管理项目，以获得最佳的开发体验和性能。\n   - **组件范式:** 必须使用**函数式组件 (Functional Components)** 和 **Hooks**，禁止使用类组件。\n\n**2. 组件化开发 (推荐):**\n   - 始终将UI拆分为可复用的组件，这是React的核心理念。\n\n**3. 状态管理 (按需使用):**\n   - **局部状态:** `useState` 适用于绝大多数场景。\n   - **全局状态:** **仅在**多个不相关的组件需要共享状态时，才引入`Context API`或`Zustand`。\n\n**4. 路由管理 (按需使用):**\n   - **适用性:** **仅在**应用包含多个页面时，才引入`react-router-dom`。\n\n**5. API 数据交互 (按需使用):**\n   - **简单请求:** 对于一次性的、简单的GET请求，使用原生的`fetch` API是完全可以接受的。\n   - **复杂数据流:** 当应用需要处理缓存、重新验证和突变时，**强烈推荐**使用`React Query`或`SWR`。\n\n**6. 表单处理 (按需使用):**\n   - **简单表单:** 使用`useState`管理几个输入框是最高效的方式。\n   - **复杂表单:** 当表单包含大量字段和复杂验证逻辑时，**强烈推荐**使用`React Hook Form`。\n\n**7. 代码质量与风格 (推荐):**\n   - **语言:** 使用 `TypeScript` 来为项目提供类型安全。\n   - **风格:** 使用 `ESLint` 和 `Prettier` 来保证代码风格的统一和质量。\n\n---\n",
+    "metadata": {
+      "category": "tech_specifications",
+      "type": "framework_specification",
+      "language": "javascript",
+      "framework": "react",
+      "domain": "frontend",
+      "complexity": "complete"
+    },
+    "vector": null
+  },
+  {
+    "id": "fastapi_quick_pattern",
+    "text": "FastAPI 快速开发模式：\n1. 安装: pip install fastapi uvicorn\n2. 基础结构: \n   - main.py: app = FastAPI(); @app.get(\"/\"); def root(): return {\"message\": \"Hello World\"}\n   - 启动: uvicorn main:app --reload\n3. API设计: 使用Pydantic模型定义请求/响应体\n4. 数据库: SQLAlchemy ORM + 依赖注入\n5. 认证: JWT + OAuth2PasswordBearer  \n6. 测试: pytest + TestClient",
+    "metadata": {
+      "category": "quick_patterns",
+      "type": "quick_start",
+      "language": "python",
+      "framework": "fastapi"
+    },
+    "vector": null
+  },
+  {
+    "id": "react_quick_pattern",
+    "text": "React 快速开发模式：\n1. 创建项目: npm create vite@latest my-app --template react\n2. 组件模式: function Component() { const [state, setState] = useState(); return <div>{state}</div>; }\n3. 状态管理: useState(本地) + useContext(全局)\n4. 路由: npm install react-router-dom\n5. API调用: fetch() + useEffect()\n6. 样式: CSS modules 或 Tailwind CSS\n7. 构建: npm run build",
+    "metadata": {
+      "category": "quick_patterns",
+      "type": "quick_start",
+      "language": "javascript",
+      "framework": "react"
+    },
+    "vector": null
+  },
+  {
+    "id": "django_quick_pattern",
+    "text": "Django 快速开发模式：\n1. 安装: pip install django\n2. 创建项目: django-admin startproject mysite; cd mysite; python manage.py startapp myapp\n3. 模型设计: models.py定义数据模型, makemigrations, migrate\n4. 视图设计: views.py处理请求逻辑\n5. URL配置: urls.py路由映射\n6. 模板: templates/目录HTML模板\n7. 静态文件: static/目录CSS/JS\n8. 启动: python manage.py runserver",
+    "metadata": {
+      "category": "quick_patterns",
+      "type": "quick_start",
+      "language": "python",
+      "framework": "django"
+    },
+    "vector": null
+  },
+  {
+    "id": "vue_quick_pattern",
+    "text": "Vue.js 快速开发模式：\n1. 创建项目: npm create vue@latest my-app\n2. 组件模式: <template><div>{{ message }}</div></template> <script setup>const message = ref('Hello')</script>\n3. 状态管理: ref/reactive(本地) + Pinia(全局)\n4. 路由: Vue Router配置\n5. API调用: axios + composables\n6. 样式: <style scoped>或CSS预处理器\n7. 构建: npm run build",
+    "metadata": {
+      "category": "quick_patterns",
+      "type": "quick_start",
+      "language": "javascript",
+      "framework": "vue"
+    },
+    "vector": null
+  },
+  {
+    "id": "python_fastapi_best_practices",
+    "text": "FastAPI 最佳实践：\n1. 项目结构: app/main.py, app/routers/, app/models/, app/schemas/, app/core/\n2. 数据验证: Pydantic模型严格验证输入输出\n3. 依赖注入: 使用Depends()管理数据库会话、认证等\n4. 异常处理: HTTPException + 全局异常处理器  \n5. API文档: 自动生成OpenAPI/Swagger文档\n6. 测试: pytest + TestClient完整测试覆盖\n7. 安全: CORS、速率限制、输入验证\n8. 性能: async/await异步编程、连接池",
+    "metadata": {
+      "category": "best_practices",
+      "type": "best_practices",
+      "framework": "fastapi",
+      "domain": "backend"
+    },
+    "vector": null
+  },
+  {
+    "id": "react_best_practices",
+    "text": "React 最佳实践：\n1. 组件设计: 单一职责、prop类型验证、默认props\n2. 状态管理: 最小状态原则、状态提升、Context适度使用\n3. 性能优化: React.memo、useMemo、useCallback避免不必要渲染\n4. 错误处理: Error Boundaries捕获组件错误\n5. 代码组织: 按功能分组而非文件类型\n6. 样式管理: CSS-in-JS或CSS模块避免样式冲突  \n7. 测试: Jest + React Testing Library\n8. 可访问性: ARIA属性、语义化HTML",
+    "metadata": {
+      "category": "best_practices",
+      "type": "best_practices",
+      "framework": "react",
+      "domain": "frontend"
+    },
+    "vector": null
+  },
+  {
+    "id": "systematic_debugging",
+    "text": "系统化调试方法论：\n1. 复现问题: 确保能稳定重现，记录具体步骤\n2. 隔离范围: 二分法定位问题范围，排除无关因素\n3. 日志分析: 查看应用日志、错误日志、访问日志\n4. 工具使用: 浏览器开发工具、调试器、性能分析器\n5. 假设验证: 基于日志和现象提出假设，逐一验证\n6. 版本控制: git bisect找到引入问题的提交\n7. 环境对比: 开发/测试/生产环境差异分析",
+    "metadata": {
+      "category": "debugging_tips",
+      "type": "methodology",
+      "skill": "debugging"
+    },
+    "vector": null
+  },
+  {
+    "id": "web_debugging_checklist",
+    "text": "Web应用调试清单：\n前端问题:\n- 浏览器控制台JavaScript错误\n- Network面板检查API请求/响应\n- Elements面板检查DOM结构和CSS\n- 组件state/props调试工具\n\n后端问题:\n- 服务器日志错误信息\n- API请求参数和响应格式\n- 数据库连接和查询语句\n- 环境变量和配置文件\n\n性能问题:\n- Network面板检查资源加载时间\n- Performance面板分析运行时性能\n- 数据库查询优化和索引检查",
+    "metadata": {
+      "category": "debugging_tips",
+      "type": "checklist",
+      "domain": "web",
+      "skill": "debugging"
+    },
+    "vector": null
+  },
+  {
+    "id": "restful_api_design",
+    "text": "RESTful API设计原则：\n1. 资源化URL: /api/users, /api/users/123, 使用名词而非动词\n2. HTTP方法: GET(查询), POST(创建), PUT(更新), DELETE(删除)  \n3. 状态码: 200成功, 201创建, 400客户端错误, 401未授权, 404未找到, 500服务器错误\n4. 统一响应格式: {\"data\": {...}, \"message\": \"\", \"status\": \"success\"}\n5. 分页设计: ?page=1&limit=20 或 ?offset=0&limit=20\n6. 版本控制: /api/v1/ 或 Accept: application/vnd.api+json;version=1\n7. 错误处理: 详细错误码和用户友好的错误信息\n8. 文档: OpenAPI/Swagger自动生成API文档",
+    "metadata": {
+      "category": "api_design",
+      "type": "design_principles",
+      "domain": "api"
+    },
+    "vector": null
+  },
+  {
+    "id": "sql_database_patterns",
+    "text": "SQL数据库设计模式：\n1. 表设计: 主键、外键、索引、约束\n2. 规范化: 第一范式(1NF)到第三范式(3NF)，避免数据冗余\n3. 索引策略: 主键索引、唯一索引、复合索引、查询优化\n4. 事务处理: ACID原则、事务隔离级别\n5. ORM模式: SQLAlchemy(Python), Sequelize(Node.js)\n6. 查询优化: EXPLAIN分析、避免N+1问题\n7. 数据迁移: 版本控制、向前向后兼容",
+    "metadata": {
+      "category": "database_patterns",
+      "type": "design_patterns",
+      "domain": "database"
+    },
+    "vector": null
+  }
+]
