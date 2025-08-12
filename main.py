@@ -20,7 +20,7 @@ async def main():
                              plan_output_file="/Users/cy/Downloads/project/plan.md",
                              workspace="/Users/cy/Downloads/project")
 
-    user_request = f"""写一个登录功能组件，包含前端和后端，后端需要带数据层，前端风格为赛博风格。要求最后生成一个shell脚本用于一键启动前后端。
+    user_request = f"""写一个注册与登录的功能组件，包含前端和后端，后端需要带数据层，前端风格为赛博风格。要求最后生成一个shell脚本用于一键启动前后端。
 
 项目要求：
 {BACKEND_SPECIFICATION_PYTHON}
