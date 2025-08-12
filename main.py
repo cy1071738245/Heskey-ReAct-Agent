@@ -20,7 +20,7 @@ async def main():
                              plan_output_file="/Users/cy/Downloads/project/plan.md",
                              workspace="/Users/cy/Downloads/project")
 
-    user_request = f"""写一个简单的hello world前后端项目。
+    user_request = f"""写一个登录功能组件，包含前端和后端，后端需要带数据层，前端风格为赛博风格。要求最后生成一个shell脚本用于一键启动前后端。
 
 项目要求：
 {BACKEND_SPECIFICATION_PYTHON}
@@ -36,7 +36,7 @@ async def main():
 
 
 if __name__ == "__main__":
-    os.environ["OPENAI_API_KEY"] = "ms-8897375b-d911-4e1d-8816-2b2aa6d7fcd8"
-    os.environ["OPENAI_API_BASE"] = "https://api-inference.modelscope.cn/v1"
-    os.environ["OPENAI_MODEL"] = "ZhipuAI/GLM-4.5"
+    os.environ["OPENAI_API_KEY"] = "sk-kQKMTKyEQA7X6eZ_AR72Cqvb2o7NgskyrKG9UdPqUPD8zu-_HeVs5Nie0_M"
+    os.environ["OPENAI_API_BASE"] = "http://223.106.234.3:18273/v1"
+    os.environ["OPENAI_MODEL"] = "gpt-4.1"
     asyncio.run(main())

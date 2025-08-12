@@ -211,12 +211,12 @@ class PlanManager:
                 execution_details = [call for call in step.tool_calls if call.get("type") == "execution_detail"]
                 if execution_details:
                     content += f" - **Execution Details:**\n"
-                    for detail in execution_details[-3:]:  # 只显示最近3条详细信息
+                    for detail in execution_details[-5:]:  # 只显示最近5条详细信息
                         timestamp = detail.get("timestamp", "")
                         detail_content = detail.get("content", "")[:200]  # 限制长度
                         if len(detail.get("content", "")) > 200:
                             detail_content += "..."
-                        content += f"   - [{timestamp}] {detail_content}\n"
+                        content += f" - [{timestamp}] \n{detail_content}\n"
                     content += "\n"
 
                 # 显示工具调用统计
