@@ -2,7 +2,7 @@ import json
 import logging
 from typing import List
 
-from langchain_core.messages import BaseMessage, SystemMessage, HumanMessage, ToolMessage
+from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
 
 from core.plan_manager import PlanManager
 from core.tool_collection import ToolCollection
@@ -45,12 +45,7 @@ class PlanningAgentNode:
         messages: List[BaseMessage] = state["messages"]
         th_count = state["th_count"]
 
-        if not any(isinstance(m, SystemMessage) for m in messages):
-            system_message = SystemMessage(content=self.system_prompt)
-            messages = [system_message, *messages]
-
         context = messages
-
         # 根据th_count处理Agent空转问题
         if th_count > 1:
             # Agent连续空转，需要强制性prompt
@@ -113,6 +108,7 @@ class ActionNode:
         final_output = None
         results = []
         scratchpad_entries = []
+        execution_details = []  # 记录详细执行信息
 
         for tool_call in tool_calls:
             tool_name = tool_call["name"]
@@ -127,12 +123,21 @@ class ActionNode:
                 # 记录成功的工具调用到scratchpad
                 scratchpad_entries.append(f"✓ {tool_name}: {str(observation)[:100]}...")
 
+                # 记录详细执行信息
+                execution_details.append(
+                    f"✅ {tool_name}({json.dumps(tool_args, ensure_ascii=False, indent=2)})\n   "
+                    f"Result: {str(observation)[:300]}")
+
             except Exception as e:
                 observation = f"Error executing tool '{tool_name}': {e}"
                 print(f" - Error: {observation}")
 
                 # 记录失败的工具调用到scratchpad
                 scratchpad_entries.append(f"✗ {tool_name}: Error - {str(e)[:100]}...")
+
+                # 记录详细错误信息
+                execution_details.append(
+                    f"❌ {tool_name}({json.dumps(tool_args, ensure_ascii=False, indent=2)})\n   Error: {str(e)}")
 
             # 创建 ToolMessage 对象而不是字典
             tool_message = ToolMessage(
@@ -150,10 +155,14 @@ class ActionNode:
         current_scratchpad = state.get("scratchpad", [])
         updated_scratchpad = current_scratchpad + scratchpad_entries
 
+        # 将详细执行信息合并为单个字符串
+        detailed_execution_log = "\n\n".join(execution_details) if execution_details else None
+
         return {
             "messages": results,
             "th_count": 0,
             "is_finished": is_finished,
             "final_output": final_output,
-            "scratchpad": updated_scratchpad
+            "scratchpad": updated_scratchpad,
+            "execution_details": detailed_execution_log
         }

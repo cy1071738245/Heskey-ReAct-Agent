@@ -41,18 +41,31 @@ class PlanManager:
                 return step.model_dump_json()
         return "All steps have been completed. The task is finished."
 
-    def mark_step(self, step_id: int, status: str, result: str) -> str:
-        """Corresponds to the 'mark_step' command."""
+    def mark_step(self, step_id: int, status: str, result: str = None, detailed_result: str = None) -> str:
+        """标记步骤完成状态，支持记录详细执行信息"""
         if not self._plan:
             return "Error: No active plan."
         if not (0 <= step_id < len(self._plan.steps)):
             return f"Error: Step ID {step_id} out of bounds. The plan has {len(self._plan.steps)} steps."
 
         step = self._plan.steps[step_id]
+        old_status = step.status
         step.status = status
-        step.result = result
+        if result:
+            step.result = result
+
+        # 记录详细执行信息到tool_calls字段中
+        if detailed_result:
+            from datetime import datetime
+            detail_record = {
+                "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "type": "execution_detail",
+                "content": detailed_result
+            }
+            step.tool_calls.append(detail_record)
+
         self.write_to_markdown()
-        return "OK"
+        return f"Step {step_id} status updated from {old_status} to {status}"
 
     def insert(self, step_id: int, step_description: str) -> str:
         """Inserts a new step after a given step_id and renumbers subsequent steps."""
@@ -184,12 +197,32 @@ class PlanManager:
         content = f"# Plan: {self._plan.title} (ID: {self._plan.id})\n\n"
         content += f"**User Request:** {self._plan.user_request}\n\n"
         content += "## Steps\n"
+
         for step in self._plan.steps:
             status_icon = "✅" if step.status == "completed" else "❌" if step.status == "failed" \
                 else "➡️" if step.status == "in_progress" else "⏳"
             content += f"{status_icon} **Step {step.id}:** {step.description}\n\n"
+
             if step.result:
                 content += f" - **Result:** {step.result}\n\n"
+
+            # 添加详细的执行信息
+            if step.tool_calls:
+                execution_details = [call for call in step.tool_calls if call.get("type") == "execution_detail"]
+                if execution_details:
+                    content += f" - **Execution Details:**\n"
+                    for detail in execution_details[-3:]:  # 只显示最近3条详细信息
+                        timestamp = detail.get("timestamp", "")
+                        detail_content = detail.get("content", "")[:200]  # 限制长度
+                        if len(detail.get("content", "")) > 200:
+                            detail_content += "..."
+                        content += f"   - [{timestamp}] {detail_content}\n"
+                    content += "\n"
+
+                # 显示工具调用统计
+                tool_calls = [call for call in step.tool_calls if call.get("type") != "execution_detail"]
+                if tool_calls:
+                    content += f" - **Tools Used:** {len(tool_calls)} tool calls\n\n"
 
         with open(self._output_file, "w", encoding="utf-8") as f:
             f.write(content)

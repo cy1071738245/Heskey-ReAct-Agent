@@ -57,6 +57,12 @@ PLANNING_TOOL_PARAMETERS = {
             "description": "The observation or output from executing a step, recorded with 'mark_step'."
         },
 
+        "detailed_result": {
+            "type": "string",
+            "description": "Detailed execution information or logs for a step, "
+                           "recorded with 'mark_step' for debugging or analysis."
+        },
+
         # --- Parameters for 'update' command ---
         "plan_title": {
             "type": "string",

@@ -15,7 +15,7 @@ PlanningAgent - 一个基于ReAct架构的智能规划代理
 
 from typing import List, Optional, Dict, Any
 
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import SystemMessage, HumanMessage
 
 from core.plan_manager import PlanManager
 from core.types import BaseTool, BaseLLM
@@ -110,7 +110,7 @@ class PlanningAgent:
 
         # 初始化状态
         initial_state: AgentState = {
-            "messages": [HumanMessage(content=user_request)],
+            "messages": [SystemMessage(content=self.system_prompt), HumanMessage(content=user_request)],
             "plan": None,
             "th_count": 0,
             "is_finished": False,

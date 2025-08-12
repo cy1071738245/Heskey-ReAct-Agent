@@ -15,19 +15,15 @@ class ContextFilesTool(BaseTool):
     """
     上下文文件操作工具
     
-    让Agent能够创建和管理多种类型的上下文文件：
-    - plan: 执行计划
-    - requirements: 需求文档  
-    - tech_stack: 技术栈文档
-    - architecture: 系统架构文档
-    - progress: 开发进度
-    - issues: 问题记录
-    - decisions: 决策记录
-    - notes: 临时笔记
+    管理4种核心上下文文件：
+    - requirements: 需求分析（对决策至关重要）
+    - tech_stack: 技术栈选择（影响所有开发决策）  
+    - architecture: 系统架构（指导实现方向）
+    - issues: 问题记录（避免重复踩坑）
     """
 
     name = "context_files"
-    description = "管理项目上下文文件，支持创建、读取、更新多种类型的文档"
+    description = "管理项目上下文文件：需求分析、技术栈、系统架构、问题记录"
     parameters: dict = {
         "type": "object",
         "properties": {
@@ -38,9 +34,8 @@ class ContextFilesTool(BaseTool):
             },
             "file_type": {
                 "type": "string",
-                "description": "文件类型",
-                "enum": ["plan", "requirements", "tech_stack", "architecture", "progress", "issues", "decisions",
-                         "notes"]
+                "description": "文件类型：requirements(需求), tech_stack(技术栈), architecture(架构), issues(问题)",
+                "enum": ["requirements", "tech_stack", "architecture", "issues"]
             },
             "content": {
                 "type": "string",
