@@ -25,8 +25,6 @@ def route_after_action(state: AgentState) -> str:
     Router that decides the next step after the ACTION node (tool execution).
     This is where your improved logic shines.
     """
-    # **关键逻辑：检查状态中的final_output字段**
-    # 如果 `final_output` 被设置了（由TerminateTool完成）...
     if state.get("is_finished", False):
         # ...则任务结束
         print("    - Decision: 'is_finished' is True. End of run.")

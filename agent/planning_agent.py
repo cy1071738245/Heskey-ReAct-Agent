@@ -13,7 +13,7 @@ PlanningAgent - 一个基于ReAct架构的智能规划代理
 - 依靠文件系统作为外部上下文存储
 """
 
-from typing import List, Optional, Dict, Any
+from typing import List, Dict, Any
 
 from langchain_core.messages import SystemMessage, HumanMessage
 
@@ -198,11 +198,3 @@ class PlanningAgent:
             if hasattr(last_message, 'tool_calls') and last_message.tool_calls:
                 for tool_call in last_message.tool_calls:
                     print(f"🔧 调用工具: {tool_call['name']}")
-
-    def get_plan_status(self) -> str:
-        """获取当前计划状态"""
-        return self.plan_manager.get_status_summary_for_prompt()
-
-    def get_plan_details(self) -> Optional[str]:
-        """获取详细的计划信息"""
-        return self.plan_manager.get()

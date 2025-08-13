@@ -52,7 +52,7 @@ class OpenAIAdapter(BaseLLM):
             return response
         except Exception as e:
             # 格式不兼容问题
-            if "400" in str(e):
+            if "Error code: 400" in str(e) and "bad_response_status_code" in str(e):
                 self._need_convert = True
                 print(f"⚠️  Standard API call failed (likely compatibility issue). "
                       f"Retrying with converted message format for {self._client.model_name}...\n"
@@ -111,7 +111,7 @@ class OpenAIAdapter(BaseLLM):
                 for tool_call in msg.tool_calls:
                     args_str = json.dumps(tool_call["args"], ensure_ascii=False)
                     tool_call_descriptions.append(
-                        f"I need to call the tool `{tool_call['name']}` with the following arguments: {args_str}"
+                        f"I need to call the tool '{tool_call['name']}' with the following arguments: {args_str}"
                     )
 
                 # 将这些描述合并，并作为一个新的AIMessage的内容
@@ -123,7 +123,7 @@ class OpenAIAdapter(BaseLLM):
             # **将ToolMessage也转换为自然语言描述**
             if isinstance(msg, ToolMessage):
                 content = (
-                    f"The result of calling the tool `{msg.name}` was: \n"
+                    f"The result of calling the tool '{msg.name}' was: \n"
                     f"```\n{msg.content}\n```"
                 )
                 # 我们用HumanMessage来承载工具的观察结果
@@ -157,7 +157,9 @@ class OpenAIAdapter(BaseLLM):
 
     @staticmethod
     def _format_messages_for_summary(messages: List[BaseMessage]) -> str:
-        """将消息格式化为摘要用的文本"""
+        """
+        将消息格式化为摘要用的文本
+        """
         formatted = []
         for msg in messages:
             if isinstance(msg, HumanMessage):
@@ -242,7 +244,9 @@ class AnthropicAdapter(BaseLLM):
 
     @staticmethod
     def _format_messages_for_summary(messages: List[BaseMessage]) -> str:
-        """将消息格式化为摘要用的文本"""
+        """
+        将消息格式化为摘要用的文本
+        """
         formatted = []
         for msg in messages:
             if isinstance(msg, HumanMessage):

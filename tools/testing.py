@@ -49,12 +49,28 @@ class TestingTool(BaseTool):
         """
         print(f"\n--- TESTING TOOL: Running tests ---")
 
-        # 构建pytest命令，增加--json-report参数来获取结构化输出
-        # 我们需要先确保 pytest-json-report 这个插件被安装
-        # Agent的计划中应该包含一步 `pip install pytest pytest-json-report`
-        command = ["pytest"]
+        execution_dir = self._work_dir
+        command_target = target
+
         if target:
-            command.append(target)
+            # 如果提供了target，我们将尝试在包含该文件的目录中运行测试
+            target_path = os.path.join(self._work_dir, target)
+            if os.path.isfile(target_path):
+                # 如果target是一个文件，执行目录就是它所在的文件夹
+                execution_dir = os.path.dirname(target_path)
+                # 此时，命令中的target应该只是文件名
+                command_target = os.path.basename(target_path)
+            elif os.path.isdir(target_path):
+                # 如果target是一个目录，执行目录就是它本身
+                execution_dir = target_path
+                command_target = None  # pytest会自动发现目录下的测试
+            else:
+                return f"Error: The specified target '{target}' does not exist."
+
+        # 构建pytest命令，增加--json-report参数来获取结构化输出，先确保 pytest-json-report 这个插件被安装
+        command = ["pytest"]
+        if command_target:
+            command.append(command_target)
         if pytest_args:
             command.extend(pytest_args.split())
 
@@ -63,7 +79,7 @@ class TestingTool(BaseTool):
         command.extend(["--json-report", f"--json-report-file={report_file}"])
 
         command_str = " ".join(command)
-        print(f" - Executing command: {command_str} in '{self._work_dir}'")
+        print(f" - Executing command: {command_str} in '{execution_dir}'")
 
         try:
             # 执行测试命令
@@ -72,12 +88,12 @@ class TestingTool(BaseTool):
                 shell=True,
                 capture_output=True,
                 text=True,
-                cwd=self._work_dir,
-                timeout=120  # 测试可能需要更长时间
+                cwd=execution_dir,
+                timeout=60
             )
 
             # 读取JSON报告文件
-            report_path = os.path.join(self._work_dir, report_file)
+            report_path = os.path.join(execution_dir, report_file)
             if not os.path.exists(report_path):
                 return f"Test execution failed. No report was generated. Stderr: \n{result.stderr}"
 
@@ -93,7 +109,7 @@ class TestingTool(BaseTool):
             return f"An unexpected error occurred during testing: {e}"
         finally:
             # 清理报告文件
-            report_path = os.path.join(self._work_dir, report_file)
+            report_path = os.path.join(execution_dir, report_file)
             if os.path.exists(report_path):
                 os.remove(report_path)
 

@@ -33,10 +33,12 @@ class SearchTool(BaseTool):
 
     _tavily_client: TavilyClient
 
-    def __init__(self, api_key: str):
+    def __init__(self, api_key: str, description: str = None):
         if not api_key:
             raise ValueError("tavily api_key is required.")
         self._tavily_client = TavilyClient(api_key=api_key)
+        if description:
+            self.description = description
 
     async def run(self, query: str, include_answer: bool = False, max_results: int = 5) -> str:
         """

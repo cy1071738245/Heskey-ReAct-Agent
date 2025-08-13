@@ -13,7 +13,6 @@ DANGEROUS_COMMANDS: Set[str] = {
     "rm",  # 文件删除
     "mv",  # 文件移动/重命名 (可能移出工作区)
     "cp",  # 文件复制 (可能复制到敏感区域)
-    "chmod",  # 权限修改
     "chown",  # 所有权修改
     "sudo",  # 提权
     "su",  # 切换用户

@@ -1,9 +1,11 @@
+import os
 from typing import List
 
 from agent.planning_agent import PlanningAgent
 from core.plan_manager import PlanManager
 from core.types import BaseTool, BaseLLM
 from prompts.templates import PlanningSystemPromptConfig, TASK_CONTEXT_SOFTWARE_ENGINEERING
+from tools import SearchTool
 from tools.code_editor import CodeEditorTool
 from tools.context_files import ContextFilesTool
 from tools.filesystem import FileSystemTool
@@ -38,16 +40,28 @@ class ProgrammingAgent(PlanningAgent):
         """
         # 创建计划管理器
         plan_manager = PlanManager(output_file=plan_output_file)
-        
+
+        search_api_key = os.getenv("TAVILY_API_KEY")
         # 构建编程工具集，包括上下文文件管理
         additional_tools: List[BaseTool] = [
+            ContextFilesTool(work_dir=workspace),
             ShellTool(work_dir=workspace),
             FileSystemTool(work_dir=workspace),
             CodeEditorTool(work_dir=workspace),
             TestingTool(work_dir=workspace),
-            ContextFilesTool(work_dir=workspace)
+            SearchTool(
+                api_key=search_api_key,
+                description=(
+                    "A tool for finding specific, up-to-date technical information online. "
+                    "Use this ONLY when you encounter: "
+                    "1. A specific error message you don't understand. "
+                    "2. A need for a specific library, package, or API that you are not familiar with. "
+                    "3. A question about the latest version or features of a technology. "
+                    "Do NOT use it for general programming logic or algorithms that you should already know."
+                )
+            )
         ]
-        
+
         super().__init__(
             llm=llm,
             plan_manager=plan_manager,
