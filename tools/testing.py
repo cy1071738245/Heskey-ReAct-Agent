@@ -1,9 +1,9 @@
 import json
 import os
-import subprocess
 from typing import Optional
 
 from core.types import BaseTool
+from tools.shell import ShellTool
 
 
 class TestingTool(BaseTool):
@@ -18,8 +18,13 @@ class TestingTool(BaseTool):
         "properties": {
             "target": {
                 "type": "string",
-                "description": "Optional. A specific test file or directory to run. E.g., 'tests/test_api.py'. "
+                "description": "Optional. A specific test file or directory to run. E.g., 'backend/tests'. "
                                "If not provided, runs all tests.",
+            },
+            "python_path": {
+                "type": "string",
+                "description": "Optional. The path to the Python executable in the virtual environment to use. "
+                               "E.g., 'backend/venv/bin/python3'. Defaults to auto-detected virtual environment."
             },
             "pytest_args": {
                 "type": "string",
@@ -31,6 +36,7 @@ class TestingTool(BaseTool):
     }
 
     _work_dir: str
+    _shell_tool: ShellTool
 
     def __init__(self, work_dir: str = "workspace"):
         """
@@ -43,84 +49,211 @@ class TestingTool(BaseTool):
         if not os.path.isdir(self._work_dir):
             os.makedirs(self._work_dir, exist_ok=True)
 
-    async def run(self, target: Optional[str] = None, pytest_args: Optional[str] = None) -> str:
+        # 创建ShellTool实例用于执行命令
+        self._shell_tool = ShellTool(work_dir=work_dir)
+
+    def _build_pytest_command(
+            self,
+            target: Optional[str] = None,
+            python_path: Optional[str] = None,
+            pytest_args: Optional[str] = None
+    ) -> str:
+        """
+        构建pytest命令字符串。
+        
+        Args:
+            target: 测试目标
+            python_path: Python可执行文件路径
+            pytest_args: 额外的pytest参数
+            
+        Returns:
+            str: 完整的pytest命令
+        """
+        # 构建基础命令
+        if python_path:
+            # 验证python_path是否安全和有效
+            safe_python_path = os.path.abspath(os.path.join(self._work_dir, python_path))
+            if not safe_python_path.startswith(self._work_dir) or not os.path.isfile(safe_python_path):
+                raise ValueError(f"Invalid python_path '{python_path}': not found or outside workspace")
+            command_parts = [python_path, "-m", "pytest"]
+        else:
+            # 让ShellTool自动处理虚拟环境检测
+            command_parts = ["python", "-m", "pytest"]
+
+        # 添加目标
+        if target:
+            target_path = os.path.join(self._work_dir, target)
+            if not os.path.exists(target_path):
+                raise ValueError(f"Target '{target}' does not exist")
+            command_parts.append(target)
+
+        # 添加额外参数
+        if pytest_args:
+            command_parts.extend(pytest_args.split())
+
+        return " ".join(command_parts)
+
+    async def run(
+            self,
+            target: Optional[str] = None,
+            python_path: Optional[str] = None,
+            pytest_args: Optional[str] = None
+    ) -> str:
         """
         Executes tests using pytest and returns a summary.
+        Now delegates to ShellTool for proper virtual environment handling.
         """
         print(f"\n--- TESTING TOOL: Running tests ---")
 
-        execution_dir = self._work_dir
-        command_target = target
+        try:
+            # 构建pytest命令
+            pytest_command = self._build_pytest_command(target, python_path, pytest_args)
+            print(f" - Constructed pytest command: {pytest_command}")
 
-        if target:
-            # 如果提供了target，我们将尝试在包含该文件的目录中运行测试
-            target_path = os.path.join(self._work_dir, target)
-            if os.path.isfile(target_path):
-                # 如果target是一个文件，执行目录就是它所在的文件夹
-                execution_dir = os.path.dirname(target_path)
-                # 此时，命令中的target应该只是文件名
-                command_target = os.path.basename(target_path)
-            elif os.path.isdir(target_path):
-                # 如果target是一个目录，执行目录就是它本身
-                execution_dir = target_path
-                command_target = None  # pytest会自动发现目录下的测试
+            # 检查是否可以使用JSON报告
+            json_report_available = await self._check_json_report_plugin()
+
+            if json_report_available:
+                report_file = ".pytest_report.json"
+                pytest_command += f" --json-report --json-report-file={report_file}"
+                print(f" - JSON reporting enabled, output file: {report_file}")
+
+            # 使用ShellTool执行命令（它会自动处理虚拟环境）
+            print(f" - Delegating execution to ShellTool...")
+            result_output = await self._shell_tool.run(command=pytest_command, timeout=120)
+
+            # 处理结果
+            if json_report_available:
+                return await self._parse_json_report_from_shell_output(result_output)
             else:
-                return f"Error: The specified target '{target}' does not exist."
+                return self._parse_shell_output(result_output)
 
-        # 构建pytest命令，增加--json-report参数来获取结构化输出，先确保 pytest-json-report 这个插件被安装
-        command = ["pytest"]
-        if command_target:
-            command.append(command_target)
-        if pytest_args:
-            command.extend(pytest_args.split())
+        except ValueError as e:
+            return f"Error: {e}"
+        except Exception as e:
+            return f"An unexpected error occurred during testing: {e}"
 
-        # 增加关键参数以生成JSON报告
+    async def _check_json_report_plugin(self) -> bool:
+        """检查是否安装了pytest-json-report插件"""
+        try:
+            # 使用ShellTool来检查插件
+            help_output = await self._shell_tool.run("python -m pytest --help", timeout=10)
+            return "--json-report" in help_output
+        except Exception:
+            return False
+
+    async def _parse_json_report_from_shell_output(self, shell_output: str) -> str:
+        """
+        从ShellTool的输出中解析JSON报告。
+        
+        Args:
+            shell_output: ShellTool返回的输出
+            
+        Returns:
+            str: 格式化的测试报告
+        """
         report_file = ".pytest_report.json"
-        command.extend(["--json-report", f"--json-report-file={report_file}"])
-
-        command_str = " ".join(command)
-        print(f" - Executing command: {command_str} in '{execution_dir}'")
+        report_path = os.path.join(self._work_dir, report_file)
 
         try:
-            # 执行测试命令
-            result = subprocess.run(
-                command_str,
-                shell=True,
-                capture_output=True,
-                text=True,
-                cwd=execution_dir,
-                timeout=60
-            )
-
-            # 读取JSON报告文件
-            report_path = os.path.join(execution_dir, report_file)
             if not os.path.exists(report_path):
-                return f"Test execution failed. No report was generated. Stderr: \n{result.stderr}"
+                return (f"Test execution completed but no JSON report was generated.\n\n"
+                        f"Shell output:\n{shell_output}")
 
             with open(report_path, 'r') as f:
                 report = json.load(f)
 
-            # 解析报告并生成摘要
-            return self._summarize_report(report)
-
-        except subprocess.TimeoutExpired:
-            return f"Error: Test run timed out after 120 seconds."
+            return self._summarize_json_report(report)
+        except json.JSONDecodeError as e:
+            return (f"Error parsing JSON report: {e}\n\n"
+                    f"Shell output:\n{shell_output}")
         except Exception as e:
-            return f"An unexpected error occurred during testing: {e}"
+            return (f"Error reading JSON report: {e}\n\n"
+                    f"Shell output:\n{shell_output}")
         finally:
             # 清理报告文件
-            report_path = os.path.join(execution_dir, report_file)
             if os.path.exists(report_path):
-                os.remove(report_path)
+                try:
+                    os.remove(report_path)
+                except Exception:
+                    pass  # 忽略清理错误
 
-    def _summarize_report(self, report: dict) -> str:
+    def _parse_shell_output(self, shell_output: str) -> str:
         """
-        Parses the JSON report from pytest and creates a concise summary for the AI.
+        解析ShellTool返回的标准pytest输出。
+        
+        Args:
+            shell_output: ShellTool返回的输出
+            
+        Returns:
+            str: 格式化的测试摘要
         """
+        # 检查是否是错误输出（以"Command failed"开头）
+        if shell_output.startswith("Command failed"):
+            return f"Test execution failed:\n{shell_output}"
+
+        # 处理正常的pytest输出
+        lines = shell_output.split('\n')
+
+        # 查找测试结果行
+        test_result_line = ""
+        failed_tests = []
+        error_details = []
+        collecting_failure = False
+
+        for line in lines:
+            if "failed" in line and "passed" in line:
+                test_result_line = line
+            elif line.startswith("FAILED "):
+                failed_tests.append(line.replace("FAILED ", ""))
+            elif line.startswith("ERROR "):
+                failed_tests.append(line.replace("ERROR ", ""))
+            elif "FAILURES" in line or "ERRORS" in line:
+                collecting_failure = True
+            elif collecting_failure and line.startswith("E   "):
+                error_details.append(line.replace("E   ", ""))
+
+        # 构建摘要
+        if "failed" in test_result_line:
+            summary = f"Test Run Summary:\n{test_result_line}\n"
+
+            if failed_tests:
+                summary += f"\n--- Failed Tests ---\n"
+                for test in failed_tests[:3]:  # 只显示前3个失败测试
+                    summary += f"- {test}\n"
+
+            if error_details:
+                summary += f"\n--- Key Error Messages ---\n"
+                for error in error_details[:5]:  # 只显示前5个错误消息
+                    summary += f"- {error}\n"
+
+        elif "passed" in test_result_line:
+            summary = f"✅ All tests passed!\n{test_result_line}"
+        elif "collected 0 items" in shell_output:
+            if "error" in shell_output.lower():
+                summary = f"Test Result: No tests found due to collection errors.\n\nError details:\n{shell_output[:500]}"
+            else:
+                summary = "Test Result: No tests were found."
+        else:
+            summary = f"Test execution completed with unknown status:\n{shell_output[:500]}"
+
+        return summary
+
+    def _summarize_json_report(self, report: dict) -> str:
+        """解析JSON报告并创建摘要"""
         summary = report.get("summary", {})
         total_tests = summary.get("total", 0)
 
         if total_tests == 0:
+            # 检查是否有收集错误
+            collectors = report.get("collectors", [])
+            for collector in collectors:
+                if collector.get("outcome") == "failed":
+                    error_msg = collector.get("longrepr", "")
+                    if error_msg:
+                        return (f"Test Result: Collection Error\n\n"
+                                f"Failed to collect tests due to errors in the code.\n\n"
+                                f"Error details:\n{error_msg}")
             return "Test Result: No tests were found."
 
         passed_count = len(summary.get("passed", []))
@@ -129,7 +262,7 @@ class TestingTool(BaseTool):
 
         # 构建摘要头部
         summary_str = (
-            f"Test Run Summary: \n"
+            f"Test Run Summary:\n"
             f"- Total Tests: {total_tests}\n"
             f"- ✅ Passed: {passed_count}\n"
             f"- ❌ Failed: {failed_count}\n"
@@ -147,15 +280,15 @@ class TestingTool(BaseTool):
                     error_message = test.get("call", {}).get("longrepr")
                     summary_str += (
                         f"\nFAILED TEST: {test_name}\n"
-                        f"Error Message: \n"
+                        f"Error Message:\n"
                         f"```\n{error_message}\n```\n"
                     )
-                elif test.get("outcome") == "error" and test.get("when") != "teardown":  # 忽略清理阶段的错误
+                elif test.get("outcome") == "error" and test.get("when") != "teardown":
                     test_name = test.get("nodeid")
                     error_message = test.get("call", {}).get("longrepr")
                     summary_str += (
                         f"\nERRORED TEST: {test_name}\n"
-                        f"Error Message: \n"
+                        f"Error Message:\n"
                         f"```\n{error_message}\n```\n"
                     )
 

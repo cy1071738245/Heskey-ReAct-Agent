@@ -1,16 +1,17 @@
 import os
+import shutil
 from typing import Literal
 
 from core.types import BaseTool
 
-FileSystemCommand = Literal["read", "write", "list", "make_directory", "delete_file"]
+FileSystemCommand = Literal["list", "read", "write", "append", "delete_file", "make_directory", "delete_directory"]
 
 
 class FileSystemTool(BaseTool):
     name: str = "filesystem"
     description: str = (
         "Performs file system operations within a sandboxed workspace. "
-        "Can read, write, delete, list files and create directories. "
+        "Can read, write, append, delete files and directories, and list contents. "
         "All paths are relative to the project's workspace directory."
     )
     parameters: dict = {
@@ -19,7 +20,7 @@ class FileSystemTool(BaseTool):
             "command": {
                 "type": "string",
                 "description": "The file system operation to perform.",
-                "enum": ["read", "write", "list", "make_directory", "delete_file"],
+                "enum": ["list", "read", "write", "append", "delete_file", "make_directory", "delete_directory"],
             },
             "path": {
                 "type": "string",
@@ -87,6 +88,22 @@ class FileSystemTool(BaseTool):
                     f.write(content)
                 return f"Successfully wrote {len(content)} characters to '{path}'."
 
+            elif command == "append":
+                if content is None:
+                    return "Error: 'content' parameter is required for 'append' command."
+                # 确保文件的父目录存在
+                os.makedirs(os.path.dirname(safe_path), exist_ok=True)
+                # 使用 'a' 模式来追加内容
+                with open(safe_path, 'a', encoding='utf-8') as f:
+                    f.write(content)
+                return f"Successfully appended {len(content)} characters to '{path}'."
+
+            elif command == "delete_file":
+                if not os.path.exists(safe_path) or not os.path.isfile(safe_path):
+                    return f"Error: File '{path}' not found."
+                os.remove(safe_path)
+                return f"File '{path}' deleted successfully."
+
             elif command == "list":
                 if not os.path.exists(safe_path) or not os.path.isdir(safe_path):
                     return f"Error: Directory '{path}' not found."
@@ -97,11 +114,16 @@ class FileSystemTool(BaseTool):
                 os.makedirs(safe_path, exist_ok=True)
                 return f"Directory '{path}' created successfully."
 
-            elif command == "delete_file":
-                if not os.path.exists(safe_path) or not os.path.isfile(safe_path):
-                    return f"Error: File '{path}' not found."
-                os.remove(safe_path)
-                return f"File '{path}' deleted successfully."
+            elif command == "delete_directory":
+                if not os.path.exists(safe_path) or not os.path.isdir(safe_path):
+                    return f"Error: Directory '{path}' not found."
+
+                # 安全检查：禁止删除工作区根目录本身
+                if safe_path == self._work_dir:
+                    return f"Error: Deleting the entire workspace root is not allowed."
+
+                shutil.rmtree(safe_path)
+                return f"Directory '{path}' and all its contents deleted successfully."
 
             else:
                 return f"Error: Unknown command '{command}'."

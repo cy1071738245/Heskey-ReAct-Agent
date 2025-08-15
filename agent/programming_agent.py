@@ -4,8 +4,11 @@ from typing import List
 from agent.planning_agent import PlanningAgent
 from core.plan_manager import PlanManager
 from core.types import BaseTool, BaseLLM
-from prompts.templates import PlanningSystemPromptConfig, TASK_CONTEXT_SOFTWARE_ENGINEERING
+from prompts.templates import PlanningSystemPromptConfig, create_planning_system_prompt, \
+    TASK_CONTEXT_SOFTWARE_ENGINEERING
+from service.knowledge_base_service import knowledge_service
 from tools import SearchTool
+from tools.browser import BrowserTool
 from tools.code_editor import CodeEditorTool
 from tools.context_files import ContextFilesTool
 from tools.filesystem import FileSystemTool
@@ -22,6 +25,7 @@ class ProgrammingAgent(PlanningAgent):
     - 上下文只增不减，避免信息丢失
     - 依靠文件系统作为外部上下文存储
     - 使用多种上下文文件管理项目信息
+    - 支持动态技术栈规范查询
     """
 
     def __init__(
@@ -42,7 +46,7 @@ class ProgrammingAgent(PlanningAgent):
         plan_manager = PlanManager(output_file=plan_output_file)
 
         search_api_key = os.getenv("TAVILY_API_KEY")
-        # 构建编程工具集，包括上下文文件管理
+        # 构建编程工具集
         additional_tools: List[BaseTool] = [
             ContextFilesTool(work_dir=workspace),
             ShellTool(work_dir=workspace),
@@ -59,15 +63,77 @@ class ProgrammingAgent(PlanningAgent):
                     "3. A question about the latest version or features of a technology. "
                     "Do NOT use it for general programming logic or algorithms that you should already know."
                 )
-            )
+            ),
+            BrowserTool()
         ]
-
+        self.role_definition = "你是一个高级AI软件工程师"
         super().__init__(
             llm=llm,
             plan_manager=plan_manager,
             system_prompt_config=PlanningSystemPromptConfig(
-                role_definition="你是一个高级AI软件工程师",
+                role_definition=self.role_definition,
                 task_context=TASK_CONTEXT_SOFTWARE_ENGINEERING
             ),
             additional_tools=additional_tools
         )
+
+    async def invoke(self, user_request: str, max_iterations: int = 100, verbose: bool = False):
+        """
+        执行用户请求的任务，支持动态技术栈识别
+        
+        Args:
+            user_request: 用户的任务请求
+            max_iterations: 最大迭代次数
+            verbose: 是否打印详细信息
+        
+        Returns:
+            执行结果字典
+        """
+
+        if verbose:
+            print(f"\n🔍 解析用户技术栈偏好...")
+
+        backend_tech, frontend_tech = knowledge_service.parse_user_tech_preferences(user_request)
+
+        if verbose:
+            print(f"   后端技术栈: {backend_tech}")
+            print(f"   前端技术栈: {frontend_tech}")
+
+        # 获取对应的技术规范
+        backend_spec, frontend_spec = knowledge_service.get_tech_specifications(backend_tech, frontend_tech)
+
+        enhanced_task_context = f"""
+{TASK_CONTEXT_SOFTWARE_ENGINEERING}
+
+---
+
+## 📋 当前任务的技术栈规范
+
+基于用户需求，本次任务将采用以下技术栈规范：
+
+### 后端技术栈规范 ({backend_tech.upper()})
+{backend_spec}
+
+### 前端技术栈规范 ({frontend_tech.upper()})  
+{frontend_spec}
+
+---
+
+**⚠️  重要提醒：**
+- 你必须严格按照上述技术栈规范进行开发
+- 这些规范已根据用户需求动态选择，请勿偏离
+- 如需其他技术栈支持，请明确告知用户并获得确认
+
+"""
+
+        # 动态更新system_prompt
+        self.system_prompt = create_planning_system_prompt(
+            role_definition=self.role_definition,
+            task_context=enhanced_task_context,
+            available_tools=self.tools
+        )
+
+        if verbose:
+            print(f"✅ 技术栈规范已加载，准备开始执行...")
+
+        return await super().invoke(user_request, max_iterations, verbose)

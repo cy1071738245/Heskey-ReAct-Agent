@@ -20,7 +20,7 @@ class Assistant(PlanningAgent):
 
         super().__init__(
             llm=llm,
-            system_prompt_config=PlanningSystemPromptConfig(role_definition="你是一个智能问答助手"),
+            system_prompt_config=PlanningSystemPromptConfig(role_definition="你是一个智能问答助手", task_context="回答用户的问题"),
             additional_tools=[SearchTool(api_key=tvy_api_key)],
             plan_manager=PlanManager(output_file=plan_output_file)
         )

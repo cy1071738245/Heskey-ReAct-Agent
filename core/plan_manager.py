@@ -21,7 +21,7 @@ class PlanManager:
 
     def create(self, title: str, user_request: str, steps: List[str]) -> str:
         """Corresponds to the 'create' command."""
-        parsed_steps = [Step(id=i, description=desc) for i, desc in enumerate(steps)]
+        parsed_steps = [Step(id=i + 1, description=desc) for i, desc in enumerate(steps)]
         self._plan = Plan(title=title, user_request=user_request, steps=parsed_steps)
         self.write_to_markdown()
         return "Plan created."
@@ -45,10 +45,10 @@ class PlanManager:
         """标记步骤完成状态，支持记录详细执行信息"""
         if not self._plan:
             return "Error: No active plan."
-        if not (0 <= step_id < len(self._plan.steps)):
+        if not (0 < step_id <= len(self._plan.steps)):
             return f"Error: Step ID {step_id} out of bounds. The plan has {len(self._plan.steps)} steps."
 
-        step = self._plan.steps[step_id]
+        step = self._plan.steps[step_id - 1]
         old_status = step.status
         step.status = status
         if result:
@@ -71,16 +71,14 @@ class PlanManager:
         """Inserts a new step after a given step_id and renumbers subsequent steps."""
         if not self._plan:
             return "Error: No active plan."
-        if not (0 <= step_id < len(self._plan.steps)):
+        if not (0 < step_id <= len(self._plan.steps)):
             return f"Error: Step ID {step_id} out of bounds. The plan has {len(self._plan.steps)} steps."
 
-        new_step = Step(id=step_id + 1, description=step_description)
-        self._plan.steps.insert(step_id + 1, new_step)
+        insert_index = step_id + 1
+        new_step = Step(id=insert_index, description=step_description)
+        self._plan.steps.insert(insert_index, new_step)
 
-        # Renumber all subsequent steps
-        for i in range(step_id + 2, len(self._plan.steps)):
-            self._plan.steps[i].id = i
-
+        self._renumber_steps()
         self.write_to_markdown()
         return "OK"
 
@@ -105,11 +103,11 @@ class PlanManager:
 
         # 更新特定步骤的描述
         if step_id is not None and step_description:
-            if not (0 <= step_id < len(self._plan.steps)):
+            if not (0 < step_id <= len(self._plan.steps)):
                 return "Error: Step ID out of bounds."
 
-            old_desc = self._plan.steps[step_id].description
-            self._plan.steps[step_id].description = step_description
+            old_desc = self._plan.steps[step_id - 1].description
+            self._plan.steps[step_id - 1].description = step_description
             updates.append(f"Step {step_id} description updated from '{old_desc}' to '{step_description}'")
 
         if not updates:
@@ -159,17 +157,20 @@ class PlanManager:
 
         else:
             # 删除特定步骤
-            if not (0 <= step_id < len(self._plan.steps)):
-                return f"Error: Step ID {step_id} out of bounds. The plan has {len(self._plan.steps)} steps."
+            if not (0 < step_id <= len(self._plan.steps)):
+                return f"Error: Step ID {step_id} is out of bounds."
+            self._plan.steps.pop(step_id)
 
-            deleted_step = self._plan.steps.pop(step_id)
-
-            # 重新编号剩余步骤
-            for i, step in enumerate(self._plan.steps):
-                step.id = i
-
+            self._renumber_steps()
             self.write_to_markdown()
             return "OK"
+
+    def _renumber_steps(self):
+        """A private helper to renumber all steps after an insert or delete."""
+        if not self._plan:
+            return
+        for i, step in enumerate(self._plan.steps):
+            step.id = i
 
     def get_status_summary_for_prompt(self) -> str:
         """A helper method to generate a status summary for the agent's prompt."""
@@ -189,7 +190,13 @@ class PlanManager:
         return summary
 
     def write_to_markdown(self):
-        if not self._plan: return
+        """
+        Writes the current plan to a markdown file.
+        """
+        if not self._output_file:
+            return
+        if not self._plan or not self._plan.steps:
+            return
 
         if os.path.dirname(self._output_file):
             os.makedirs(os.path.dirname(self._output_file), exist_ok=True)
@@ -211,12 +218,12 @@ class PlanManager:
                 execution_details = [call for call in step.tool_calls if call.get("type") == "execution_detail"]
                 if execution_details:
                     content += f" - **Execution Details:**\n"
-                    for detail in execution_details[-5:]:  # 只显示最近5条详细信息
+                    for detail in execution_details[-10:]:
                         timestamp = detail.get("timestamp", "")
-                        detail_content = detail.get("content", "")[:200]  # 限制长度
+                        detail_content = detail.get("content", "")[:200]
                         if len(detail.get("content", "")) > 200:
                             detail_content += "..."
-                        content += f" - [{timestamp}] \n{detail_content}\n"
+                        content += f"   - [{timestamp}] \n{detail_content}\n"
                     content += "\n"
 
                 # 显示工具调用统计

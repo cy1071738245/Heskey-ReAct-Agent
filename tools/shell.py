@@ -3,7 +3,7 @@ import re
 import shlex  # 引入shlex进行更安全的命令解析
 import subprocess
 import time
-from typing import Set
+from typing import Set, Optional, Tuple
 
 from core.types import BaseTool
 
@@ -11,8 +11,6 @@ from core.types import BaseTool
 # 这是一个基础列表，可以根据需要进行扩展
 DANGEROUS_COMMANDS: Set[str] = {
     "rm",  # 文件删除
-    "mv",  # 文件移动/重命名 (可能移出工作区)
-    "cp",  # 文件复制 (可能复制到敏感区域)
     "chown",  # 所有权修改
     "sudo",  # 提权
     "su",  # 切换用户
@@ -103,6 +101,87 @@ class ShellTool(BaseTool):
             re.IGNORECASE
         )
 
+    def _find_virtual_environment(self) -> Optional[Tuple[str, str]]:
+        """
+        寻找项目中的虚拟环境。
+        
+        Returns:
+            Tuple[str, str] | None: (python_path, activate_script_path) 或 None
+        """
+        # 常见的虚拟环境路径模式
+        venv_patterns = [
+            "backend/venv",
+            "venv",
+            ".venv",
+            "env",
+            ".env"
+        ]
+
+        for pattern in venv_patterns:
+            venv_dir = os.path.join(self._work_dir, pattern)
+            if os.path.isdir(venv_dir):
+                # 检查Python可执行文件
+                python_path = os.path.join(venv_dir, "bin", "python")
+                activate_script = os.path.join(venv_dir, "bin", "activate")
+
+                if os.path.exists(python_path) and os.path.exists(activate_script):
+                    print(f" - Found virtual environment: {pattern}")
+                    return python_path, activate_script
+
+        return None
+
+    def _should_use_venv_for_command(self, command: str) -> bool:
+        """
+        判断命令是否应该在虚拟环境中执行。
+        
+        Args:
+            command: 要执行的命令
+            
+        Returns:
+            bool: 是否应该使用虚拟环境
+        """
+        python_indicators = [
+            "python", "pip", "pytest", "uvicorn", "fastapi",
+            "flask", "django-admin", "manage.py"
+        ]
+
+        # 检查命令是否包含Python相关的关键词
+        command_lower = command.lower()
+        return any(indicator in command_lower for indicator in python_indicators)
+
+    def _wrap_command_with_venv(self, command: str) -> str:
+        """
+        将命令包装为在虚拟环境中执行。
+        
+        Args:
+            command: 原始命令
+            
+        Returns:
+            str: 包装后的命令
+        """
+        venv_info = self._find_virtual_environment()
+        if not venv_info:
+            print(" - No virtual environment found, using system Python")
+            return command
+
+        python_path, activate_script = venv_info
+
+        # 检查命令是否已经明确指定了venv路径
+        if self._work_dir in command and ("venv/bin/" in command or ".venv/bin/" in command):
+            # 如果命令已经指定了venv路径，将其转换为激活模式
+            print(" - Converting explicit venv path to activation mode")
+            # 替换显式的venv/bin/python为相对路径
+            relative_python = os.path.relpath(python_path, self._work_dir)
+            command = command.replace(relative_python, "python")
+            command = command.replace("venv/bin/python", "python")
+            command = command.replace(".venv/bin/python", "python")
+
+        # 构建激活命令
+        # 使用 && 确保激活成功后再执行命令
+        wrapped_command = f"source {activate_script} && {command}"
+        print(f" - Wrapping with virtual environment activation")
+        return wrapped_command
+
     def _is_long_running_command(self, command: str) -> bool:
         """检查命令是否为长期运行服务命令"""
 
@@ -171,7 +250,7 @@ class ShellTool(BaseTool):
                 return f"⚠️ Log file is empty. Service may still be starting."
 
             # 检查最后几行日志
-            recent_logs = ''.join(lines[-30:]).lower()  # 最后30行
+            recent_logs = ''.join(lines[-50:]).lower()  # 最后50行
 
             # 常见的错误标志
             error_indicators = ['error', 'exception', 'failed', 'traceback', 'errno', 'cannot', 'refused']
@@ -183,7 +262,7 @@ class ShellTool(BaseTool):
 
             if has_error:
                 # 提取错误信息的关键行
-                error_lines = [line.strip() for line in lines[-30:] if
+                error_lines = [line.strip() for line in lines[-50:] if
                                any(err in line.lower() for err in error_indicators)]
                 error_summary = '\n'.join(error_lines)
                 return f"❌ Service startup failed. Recent errors: \n{error_summary}"
@@ -191,12 +270,11 @@ class ShellTool(BaseTool):
                 return f"✅ Service appears to be running successfully. Command: {command}"
             else:
                 # 显示最后几行日志作为参考
-                last_lines = ''.join(lines[-5:]).strip()
+                last_lines = ''.join(lines[-30:]).strip()
                 return f"⚠️ Service status unclear. Recent logs: \n{last_lines}"
         except Exception as e:
             return f"⚠️ Could not read log file: {e}"
         finally:
-            # 清理日志文件
             if os.path.exists(log_file):
                 os.remove(log_file)
 
@@ -224,6 +302,7 @@ class ShellTool(BaseTool):
     async def run(self, command: str, timeout: int = 30) -> str:
         """
         Executes the shell command only if it passes the security check.
+        Enhanced with automatic virtual environment activation for Python commands.
         """
         print(f"\n--- SHELL TOOL: Received command '{command}' for execution ---")
 
@@ -239,6 +318,10 @@ class ShellTool(BaseTool):
         # 处理bash命令，如果设置了工作目录，先切换到工作目录
         if command.strip() == "bash":
             command = f"cd {self._work_dir}"
+
+        # 智能虚拟环境激活
+        if self._should_use_venv_for_command(command):
+            command = self._wrap_command_with_venv(command)
 
         # 如果设置了工作目录且命令不是cd开头，自动添加工作目录切换
         if self._work_dir and not command.strip().startswith("cd "):
@@ -259,8 +342,9 @@ class ShellTool(BaseTool):
                     capture_output=True,
                     text=True,
                     cwd=self._work_dir,
-                    timeout=10,  # 后台命令启动超时较短
-                    check=False
+                    timeout=5,  # 后台命令启动超时较短
+                    check=False,
+                    executable='/bin/bash'  # 确保支持source命令
                 )
 
                 if result.returncode == 0:
@@ -270,7 +354,7 @@ class ShellTool(BaseTool):
 
                     # 自动检查日志状态
                     log_status = self._check_service_logs(log_file, command)
-                    return f"Background service started. {log_status}"
+                    return log_status
                 else:
                     error_output = f"❌ Failed to start background service (Exit Code: {result.returncode})"
                     if result.stderr:
@@ -283,6 +367,7 @@ class ShellTool(BaseTool):
                 return f"❌ Failed to start background service: {e}"
 
         print(f" - Command deemed safe. Executing in '{self._work_dir}'...")
+        print(f" - Final command: {command}")
 
         try:
             result = subprocess.run(
@@ -292,7 +377,8 @@ class ShellTool(BaseTool):
                 text=True,
                 cwd=self._work_dir,
                 timeout=timeout,
-                check=False
+                check=False,
+                executable='/bin/bash'  # 确保支持source命令
             )
 
             # 成功时只返回STDOUT，失败时包含错误信息
