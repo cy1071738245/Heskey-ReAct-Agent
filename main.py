@@ -27,7 +27,7 @@ async def main():
     print("\n" + "=" * 60)
     start = time.time()
     # 执行任务
-    result = await agent.invoke(user_request, max_iterations=500, verbose=True)
+    result = await agent.invoke(user_request, max_iterations=999, verbose=True)
     elapsed = time.time() - start
     print(f"\n⏱️  任务总耗时：{elapsed: .2f} 秒")
     print("\n" + "=" * 60)

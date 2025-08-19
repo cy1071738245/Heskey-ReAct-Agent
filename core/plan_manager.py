@@ -37,7 +37,7 @@ class PlanManager:
         if not self._plan:
             return "Error: No active plan."
         for step in self._plan.steps:
-            if step.status == "not_started":
+            if step.status != "completed":
                 return step.model_dump_json()
         return "All steps have been completed. The task is finished."
 

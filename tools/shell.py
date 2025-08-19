@@ -356,15 +356,12 @@ class ShellTool(BaseTool):
                     log_status = self._check_service_logs(log_file, command)
                     return log_status
                 else:
-                    error_output = f"❌ Failed to start background service (Exit Code: {result.returncode})"
-                    if result.stderr:
-                        error_output += f"\nError: {result.stderr.strip()}"
-                    return error_output
+                    return f"STDERR: {result.stderr.strip()}"
 
             except subprocess.TimeoutExpired:
-                return f"⚠️ Background service command timeout, but service may still be starting: {command}"
+                return f"Background cmd timeout, but service may still be starting: {command}"
             except Exception as e:
-                return f"❌ Failed to start background service: {e}"
+                return f"An unexpected error occurred in ShellTool: {e}"
 
         print(f" - Command deemed safe. Executing in '{self._work_dir}'...")
         print(f" - Final command: {command}")
@@ -389,12 +386,12 @@ class ShellTool(BaseTool):
                     return "OK"
             else:
                 # 失败时返回错误信息
-                output = f"Command failed (Exit Code: {result.returncode})"
+                output = f"Command execution error (Exit Code: {result.returncode})"
                 if result.stderr:
-                    output += f"\nError: {result.stderr.strip()}"
+                    output += f"\nError Output: {result.stderr.strip() if result.stderr else result.stdout.strip()}"
                 return output
 
         except subprocess.TimeoutExpired:
             return f"Error: Command '{command}' timed out after {timeout} seconds."
         except Exception as e:
-            return f"An unexpected error occurred: {e}"
+            return f"An unexpected error occurred in ShellTool: {e}"

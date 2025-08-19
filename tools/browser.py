@@ -59,7 +59,7 @@ class BrowserTool(BaseTool):
 
                     # 检查控制台是否有错误
                     console_errors = []
-                    page.on("console", lambda msg: console_errors.append(msg.text()) if msg.type == "error" else None)
+                    page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
 
                     # 重新加载一次以捕获初始化错误
                     await page.reload(wait_until="networkidle")

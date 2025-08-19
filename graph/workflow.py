@@ -1,6 +1,7 @@
 from typing import List
 
 from langgraph.graph import StateGraph, END
+from langgraph.types import RetryPolicy
 
 from core.plan_manager import PlanManager
 from core.tool_collection import ToolCollection
@@ -53,7 +54,7 @@ def build_planning_agent_workflow_graph(
     workflow = StateGraph(AgentState)
 
     # 5. 添加节点
-    workflow.add_node("agent", think)
+    workflow.add_node("agent", think, retry_policy=RetryPolicy(initial_interval=1, max_attempts=5))
     workflow.add_node("action", act)
 
     # 6. 设置图的入口点

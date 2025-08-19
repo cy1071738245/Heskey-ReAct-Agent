@@ -186,15 +186,21 @@ class PlanningAgent:
         print(f"\n--- 迭代 {iteration} ---")
 
         # 打印最新消息
-        messages = state.get("messages", [])
-        if messages:
-            last_message = messages[-1]
-            if hasattr(last_message, 'content') and last_message.content:
-                content = last_message.content[:100] + "..." if len(
-                    last_message.content) > 100 else last_message.content
-                print(f"💭 最新消息: {content}")
-
-            # 如果有工具调用，显示工具信息
-            if hasattr(last_message, 'tool_calls') and last_message.tool_calls:
-                for tool_call in last_message.tool_calls:
-                    print(f"🔧 调用工具: {tool_call['name']}")
+        agent = state.get("agent", {})
+        if agent:
+            messages = agent.get("messages", [])
+            if messages:
+                last_message = messages[-1]
+                if hasattr(last_message, 'content') and last_message.content:
+                    content = last_message.content[:100] + "..." if len(
+                        last_message.content) > 100 else last_message.content
+                    print(f"💭 最新消息: {content}")
+        action = state.get("action", {})
+        if action:
+            messages = action.get("messages", [])
+            if messages:
+                last_message = messages[-1]
+                # 如果有工具调用，显示工具信息
+                if hasattr(last_message, 'tool_calls') and last_message.tool_calls:
+                    for tool_call in last_message.tool_calls:
+                        print(f"🔧 调用工具: {tool_call['name']}")
