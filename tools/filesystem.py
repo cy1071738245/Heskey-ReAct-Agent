@@ -4,7 +4,18 @@ from typing import Literal
 
 from core.types import BaseTool
 
-FileSystemCommand = Literal["list", "read", "write", "append", "delete_file", "make_directory", "delete_directory"]
+FileSystemCommand = Literal[
+    "list",
+    "list_recursive",
+    "read",
+    "write",
+    "append",
+    "delete_file",
+    "make_directory",
+    "delete_directory"
+]
+
+LIST_RECURSIVE_IGNORE_DIRS = ['.git', '__pycache__', 'node_modules', '.vite', 'venv', '.venv', '.pytest_cache']
 
 
 class FileSystemTool(BaseTool):
@@ -12,6 +23,7 @@ class FileSystemTool(BaseTool):
     description: str = (
         "Performs file system operations within a sandboxed workspace. "
         "Can read, write, append, delete files and directories, and list contents. "
+        "Use 'list' for a single directory, or 'list_recursive' to see the entire file tree."
         "All paths are relative to the project's workspace directory."
     )
     parameters: dict = {
@@ -20,11 +32,21 @@ class FileSystemTool(BaseTool):
             "command": {
                 "type": "string",
                 "description": "The file system operation to perform.",
-                "enum": ["list", "read", "write", "append", "delete_file", "make_directory", "delete_directory"],
+                "enum": [
+                    "list",
+                    "list_recursive",
+                    "read",
+                    "write",
+                    "append",
+                    "delete_file",
+                    "make_directory",
+                    "delete_directory"
+                ],
             },
             "path": {
                 "type": "string",
                 "description": "The relative path to the file or directory. E.g., 'src/main.py' or 'data/'.",
+                "default": "."
             },
             "content": {
                 "type": "string",
@@ -109,6 +131,31 @@ class FileSystemTool(BaseTool):
                     return f"Error: Directory '{path}' not found."
                 files = os.listdir(safe_path)
                 return "\n".join(files) if files else "Directory is empty."
+
+            elif command == "list_recursive":
+                # 即使path是"."，_get_safe_path也能正确处理
+                safe_path = self._get_safe_path(path)
+
+                if not os.path.exists(safe_path) or not os.path.isdir(safe_path):
+                    return f"Error: Directory '{path}' not found."
+
+                file_tree = []
+                for root, dirs, files in os.walk(safe_path):
+                    # 忽略 .git, __pycache__, node_modules 等常见目录
+                    dirs[:] = [d for d in dirs if d not in LIST_RECURSIVE_IGNORE_DIRS]
+
+                    level = root.replace(safe_path, '').count(os.sep)
+                    indent = ' ' * 4 * level
+
+                    # 添加目录到树中
+                    file_tree.append(f"{indent}{os.path.basename(root)}/")
+
+                    sub_indent = ' ' * 4 * (level + 1)
+                    # 添加文件到树中
+                    for f in files:
+                        file_tree.append(f"{sub_indent}{f}")
+
+                return "\n".join(file_tree)
 
             elif command == "make_directory":
                 os.makedirs(safe_path, exist_ok=True)
