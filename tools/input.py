@@ -1,3 +1,5 @@
+import asyncio
+
 from core.types import BaseTool
 
 
@@ -20,5 +22,14 @@ class HumanInputTool(BaseTool):
         print("🤖 Agent requires human intervention...")
         print(f"Question/Instruction: {question}")
         print("=" * 50)
-        human_response = input("Your response (y/n, or provide information): ")
-        return f"Human responded: '{human_response}'"
+        try:
+            human_response = await asyncio.to_thread(input, "Your response (y/n, or provide information): ")
+            return f"Human responded: '{human_response}'"
+        except (EOFError, KeyboardInterrupt):
+            # 用户可能通过 Ctrl+D (EOF) 或 Ctrl+C (KeyboardInterrupt) 中断了输入
+            print("\nHuman input interrupted.")
+            return "Human input was cancelled."
+        except Exception as e:
+            # 捕获其他潜在错误
+            print(f"An error occurred during human input: {e}")
+            return f"Error during human input: {e}"

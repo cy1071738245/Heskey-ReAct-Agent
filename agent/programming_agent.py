@@ -57,6 +57,7 @@ class ProgrammingAgent(PlanningAgent):
             FileSystemTool(work_dir=workspace),
             CodeEditorTool(work_dir=workspace),
             TestingTool(work_dir=workspace),
+            BrowserTool(work_dir=workspace),
             SearchTool(
                 api_key=search_api_key,
                 description=(
@@ -67,8 +68,7 @@ class ProgrammingAgent(PlanningAgent):
                     "3. A question about the latest version or features of a technology. "
                     "Do NOT use it for general programming logic or algorithms that you should already know."
                 )
-            ),
-            BrowserTool()
+            )
         ]
         self.role_definition = "你是一个高级AI软件工程师"
         super().__init__(

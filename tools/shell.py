@@ -37,6 +37,9 @@ LONG_RUNNING_COMMANDS: Set[str] = {
     # Node.js / JavaScript / TypeScript
     "npm run",  # **匹配所有 `npm run <script>` 形式的命令**
     "npm start",  # 保留以防万一
+    "pnpm run",  # 匹配所有 `pnpm run <script>`，例如 pnpm run dev
+    "pnpm dev",  # 明确添加 pnpm dev 以防万一
+    "pnpm start",
     "yarn dev",  # yarn run dev 的简写
     "yarn start",
     "node ",  # 匹配直接用node启动的服务器，注意后面的空格
@@ -194,6 +197,9 @@ class ShellTool(BaseTool):
             r'npm\s+i\b',  # npm i
             r'yarn\s+create',  # yarn create xxx
             r'yarn\s+install',  # yarn install
+            r'pnpm\s+install',  # pnpm install
+            r'pnpm\s+i\b',
+            r'pnpm\s+add',
             r'pip\s+install',  # pip install xxx
             r'poetry\s+install',  # poetry install
             r'composer\s+install',  # composer install
@@ -206,6 +212,10 @@ class ShellTool(BaseTool):
             r'npm\s+run\s+test',  # npm run test
             r'yarn\s+build',  # yarn build
             r'yarn\s+test',  # yarn test
+            r'pnpm\s+run\s+build',
+            r'pnpm\s+run\s+test',
+            r'pnpm\s+build',  # pnpm build
+            r'pnpm\s+test',  # pnpm test
             r'vite\s+build',  # vite build
             r'next\s+build',  # next build
             r'nuxt\s+build',  # nuxt build
