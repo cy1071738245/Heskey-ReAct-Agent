@@ -122,7 +122,12 @@ class TestingTool(BaseTool):
 
         try:
             # 构建pytest命令
-            pytest_command = self._build_pytest_command(target, python_path, pytest_args)
+            base_pytest_command = self._build_pytest_command(target, python_path, pytest_args)
+            if base_pytest_command.startswith("PYTHONPATH="):
+                pytest_command = base_pytest_command
+            else:
+                pytest_command = f"PYTHONPATH=. {base_pytest_command}"
+
             print(f" - Constructed pytest command: {pytest_command}")
 
             # 如果要原始输出，不使用JSON报告
@@ -332,15 +337,15 @@ class TestingTool(BaseTool):
         Returns:
             str: 清理但保持完整的输出
         """
-        # 检查是否是命令执行错误
-        if shell_output.startswith("Command execution error"):
-            # 即使命令失败，也要返回完整错误信息
-            return f"Test Execution Failed: \n\n{shell_output}"
-
-        # 添加简单的标题，但保留完整内容
-        if "FAILED" in shell_output or "ERROR" in shell_output:
-            return f"Test Results (with failures): \n{'-' * 50}\n{shell_output}"
-        elif "passed" in shell_output.lower():
-            return f"Test Results (all passed): \n{'-' * 50}\n{shell_output}"
-        else:
-            return f"Test Results: \n{'-' * 50}\n{shell_output}"
+        if shell_output.startswith("**[COMMAND_FAILED]**"):
+            # 如果是，我们知道pytest命令本身就没能正常产生测试结果
+            # 这通常意味着环境问题、依赖问题或命令语法错误
+            # 我们将ShellTool的通用错误报告，包装成一个更具体的“测试执行失败”报告
+            return (
+                f"**[TEST_EXECUTION_FAILED]**\n\n"
+                f"The `pytest` command failed to execute properly. This is likely due to an environment issue "
+                f"The test run did not complete, so there are no test results to analyze.\n\n"
+                f"**Root Cause Analysis (from ShellTool):**\n"
+                f"{shell_output}"
+            )
+        return shell_output

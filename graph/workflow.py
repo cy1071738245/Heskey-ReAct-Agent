@@ -1,7 +1,7 @@
 from typing import List
 
 from langgraph.graph import StateGraph, END
-from langgraph.types import RetryPolicy
+from langgraph.types import RetryPolicy, Checkpointer
 
 from core.plan_manager import PlanManager
 from core.tool_collection import ToolCollection
@@ -16,6 +16,7 @@ def build_planning_agent_workflow_graph(
         tools: List[BaseTool],
         system_prompt: str,
         plan_manager: PlanManager,
+        memory: Checkpointer = None
 ):
     """
     构建和编译LangGraph工作流图
@@ -30,6 +31,7 @@ def build_planning_agent_workflow_graph(
         tools: 工具列表
         system_prompt: 系统提示词
         plan_manager: 计划管理器
+        memory: 记忆实例
     
     Returns:
         编译后的工作流图
@@ -80,4 +82,4 @@ def build_planning_agent_workflow_graph(
     )
 
     # 8. 编译图，生成一个可运行的应用实例
-    return workflow.compile()
+    return workflow.compile(checkpointer=memory)

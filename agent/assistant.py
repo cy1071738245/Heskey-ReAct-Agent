@@ -1,4 +1,7 @@
 import os
+import time
+
+from langgraph.types import Checkpointer
 
 from agent.planning_agent import PlanningAgent
 from core.plan_manager import PlanManager
@@ -12,7 +15,8 @@ class Assistant(PlanningAgent):
     def __init__(
             self,
             llm: BaseLLM,
-            plan_output_file: str = None
+            plan_output_file: str = None,
+            memory: Checkpointer = None
     ):
         tvy_api_key = os.getenv("TAVILY_API_KEY")
         if not tvy_api_key:
@@ -20,7 +24,11 @@ class Assistant(PlanningAgent):
 
         super().__init__(
             llm=llm,
-            system_prompt_config=PlanningSystemPromptConfig(role_definition="你是一个智能问答助手", task_context="回答用户的问题"),
+            plan_manager=PlanManager(output_file=plan_output_file),
+            system_prompt_config=PlanningSystemPromptConfig(
+                role_definition="你是一个智能问答助手",
+                task_context=f"当前时间是{time.strftime('%Y-%m-%d %H:%M:%S')}\n请认真回答用户的问题！"
+            ),
             additional_tools=[SearchTool(api_key=tvy_api_key)],
-            plan_manager=PlanManager(output_file=plan_output_file)
+            memory=memory
         )

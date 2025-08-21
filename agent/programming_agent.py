@@ -1,6 +1,8 @@
 import os
 from typing import List
 
+from langgraph.types import Checkpointer
+
 from agent.planning_agent import PlanningAgent
 from core.plan_manager import PlanManager
 from core.types import BaseTool, BaseLLM
@@ -32,7 +34,8 @@ class ProgrammingAgent(PlanningAgent):
             self,
             llm: BaseLLM,
             plan_output_file: str = None,
-            workspace: str = None
+            workspace: str = None,
+            memory: Checkpointer = None
     ):
         """
         初始化编程代理
@@ -41,6 +44,7 @@ class ProgrammingAgent(PlanningAgent):
             llm: 大语言模型实例
             plan_output_file: 计划输出文件路径
             workspace: 工作目录
+            memory: 记忆实例
         """
         # 创建计划管理器
         plan_manager = PlanManager(output_file=plan_output_file)
@@ -74,15 +78,17 @@ class ProgrammingAgent(PlanningAgent):
                 role_definition=self.role_definition,
                 task_context=TASK_CONTEXT_SOFTWARE_ENGINEERING
             ),
-            additional_tools=additional_tools
+            additional_tools=additional_tools,
+            memory=memory
         )
 
-    async def invoke(self, user_request: str, max_iterations: int = 100, verbose: bool = False):
+    async def invoke(self, user_request: str, session_id: str = None, max_iterations: int = 100, verbose: bool = False):
         """
         执行用户请求的任务，支持动态技术栈识别
         
         Args:
             user_request: 用户的任务请求
+            session_id: 会话ID，用于区分不同的任务执行上下文
             max_iterations: 最大迭代次数
             verbose: 是否打印详细信息
         
@@ -136,4 +142,4 @@ class ProgrammingAgent(PlanningAgent):
         if verbose:
             print(f"✅ 技术栈规范已加载，准备开始执行...")
 
-        return await super().invoke(user_request, max_iterations, verbose)
+        return await super().invoke(user_request, session_id, max_iterations, verbose)

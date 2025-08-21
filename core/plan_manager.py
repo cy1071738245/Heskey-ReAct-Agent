@@ -71,11 +71,11 @@ class PlanManager:
         """Inserts a new step after a given step_id and renumbers subsequent steps."""
         if not self._plan:
             return "Error: No active plan."
-        if not (0 < step_id <= len(self._plan.steps)):
+        if not (0 <= step_id <= len(self._plan.steps)):
             return f"Error: Step ID {step_id} out of bounds. The plan has {len(self._plan.steps)} steps."
 
-        insert_index = step_id + 1
-        new_step = Step(id=insert_index, description=step_description)
+        insert_index = step_id
+        new_step = Step(id=0, description=step_description)
         self._plan.steps.insert(insert_index, new_step)
 
         self._renumber_steps()
@@ -159,7 +159,7 @@ class PlanManager:
             # 删除特定步骤
             if not (0 < step_id <= len(self._plan.steps)):
                 return f"Error: Step ID {step_id} is out of bounds."
-            self._plan.steps.pop(step_id)
+            self._plan.steps.pop(step_id - 1)
 
             self._renumber_steps()
             self.write_to_markdown()
@@ -170,7 +170,7 @@ class PlanManager:
         if not self._plan:
             return
         for i, step in enumerate(self._plan.steps):
-            step.id = i
+            step.id = i + 1
 
     def get_status_summary_for_prompt(self) -> str:
         """A helper method to generate a status summary for the agent's prompt."""

@@ -16,6 +16,7 @@ PlanningAgent - 一个基于ReAct架构的智能规划代理
 from typing import List, Dict, Any
 
 from langchain_core.messages import SystemMessage, HumanMessage
+from langgraph.types import Checkpointer
 
 from core.plan_manager import PlanManager
 from core.types import BaseTool, BaseLLM
@@ -42,7 +43,8 @@ class PlanningAgent:
             llm: BaseLLM,
             plan_manager: PlanManager,
             system_prompt_config: PlanningSystemPromptConfig = None,
-            additional_tools: List[BaseTool] = None
+            additional_tools: List[BaseTool] = None,
+            memory: Checkpointer = None
     ):
         """
         初始化规划代理
@@ -52,6 +54,7 @@ class PlanningAgent:
             plan_manager: 规划管理器
             system_prompt_config: 系统提示词配置项
             additional_tools: 额外的工具列表（除了内置的planning和terminate工具）
+            memory: 记忆实例
         """
         if system_prompt_config is None:
             system_prompt_config = PlanningSystemPromptConfig()
@@ -60,16 +63,19 @@ class PlanningAgent:
 
         # 构建工具列表：核心工具 + 额外工具
         self.tools = self._build_tool_list(additional_tools or [])
-        self.system_prompt = create_planning_system_prompt(role_definition=system_prompt_config.role_definition,
-                                                           task_context=system_prompt_config.task_context,
-                                                           available_tools=self.tools)
+        self.system_prompt = create_planning_system_prompt(
+            role_definition=system_prompt_config.role_definition,
+            task_context=system_prompt_config.task_context,
+            available_tools=self.tools
+        )
 
         # 构建工作流图
         self.workflow = build_planning_agent_workflow_graph(
             llm=self.llm,
             tools=self.tools,
             system_prompt=self.system_prompt,
-            plan_manager=self.plan_manager
+            plan_manager=self.plan_manager,
+            memory=memory
         )
 
     def _build_tool_list(self, additional_tools: List[BaseTool]) -> List[BaseTool]:
@@ -83,6 +89,7 @@ class PlanningAgent:
     async def invoke(
             self,
             user_request: str,
+            session_id: str = "default",
             max_iterations: int = 50,
             verbose: bool = True
     ) -> Dict[str, Any]:
@@ -91,6 +98,7 @@ class PlanningAgent:
 
         Args:
             user_request: 用户的任务请求
+            session_id: 会话ID，用于区分不同的任务执行上下文
             max_iterations: 最大迭代次数，防止无限循环
             verbose: 是否打印详细执行信息
 
@@ -118,13 +126,26 @@ class PlanningAgent:
             "scratchpad": []
         }
 
+        config = {
+            "configurable": {
+                "thread_id": session_id
+            },
+            "recursion_limit": max_iterations
+        }
+
+        if self.workflow.checkpointer:
+            existing_state = await self.workflow.aget_state(config)
+            if existing_state and existing_state.values.get("messages"):
+                print(f"🔄 Resuming existing session: {session_id}")
+                initial_state: AgentState = existing_state
+
         iteration = 0
 
         try:
             # 执行工作流
             current_state = initial_state
 
-            async for state in self.workflow.astream(initial_state, {"recursion_limit": max_iterations}):
+            async for state in self.workflow.astream(initial_state, config):
                 iteration += 1
                 current_state = state
 
@@ -195,12 +216,3 @@ class PlanningAgent:
                     content = last_message.content[:100] + "..." if len(
                         last_message.content) > 100 else last_message.content
                     print(f"💭 最新消息: {content}")
-        action = state.get("action", {})
-        if action:
-            messages = action.get("messages", [])
-            if messages:
-                last_message = messages[-1]
-                # 如果有工具调用，显示工具信息
-                if hasattr(last_message, 'tool_calls') and last_message.tool_calls:
-                    for tool_call in last_message.tool_calls:
-                        print(f"🔧 调用工具: {tool_call['name']}")

@@ -6,6 +6,7 @@ import time
 from typing import Set, Optional, Tuple
 
 from core.types import BaseTool
+from tools.input import HumanInputTool
 
 # 定义一个高危命令的黑名单
 # 这是一个基础列表，可以根据需要进行扩展
@@ -100,6 +101,7 @@ class ShellTool(BaseTool):
             r'\b(' + '|'.join(re.escape(s) for s in LONG_RUNNING_COMMANDS) + r')\b',
             re.IGNORECASE
         )
+        self._human_input_tool = HumanInputTool()
 
     def _find_virtual_environment(self) -> Optional[Tuple[str, str]]:
         """
@@ -308,12 +310,22 @@ class ShellTool(BaseTool):
 
         # **核心安全步骤：执行前先检查**
         if not self._is_command_safe(command):
-            error_message = (
-                f"Error: Execution of command '{command}' is denied for security reasons. "
-                f"Forbidden commands include: {', '.join(sorted(DANGEROUS_COMMANDS))}"
-            )
-            print(f" - SECURITY ALERT: {error_message}")
-            return error_message
+            print(f" - SECURITY WARNING: Command '{command}' contains a potentially dangerous keyword ('{command}').")
+            question = (f"The agent wants to execute a potentially dangerous command: {command}. "
+                        "This could lead to data loss or unintended system changes. "
+                        "Do you authorize this action? (y/n)")
+            response = await self._human_input_tool.run(question)
+            if response.lower().strip() in ["human responded: 'y'", "human responded: 'yes'"]:
+                print("   - Human authorized the command. Proceeding with caution.")
+            else:
+                print("   - Human denied the command. Execution aborted.")
+                error_message = (
+                    f"Error: Execution of command '{command}' is denied for security reasons. "
+                    f"Forbidden commands include: {', '.join(sorted(DANGEROUS_COMMANDS))}."
+                    "Please check the command carefully or do it in another way."
+                )
+                print(f" - SECURITY ALERT: {error_message}")
+                return error_message
 
         # 处理bash命令，如果设置了工作目录，先切换到工作目录
         if command.strip() == "bash":
@@ -385,11 +397,19 @@ class ShellTool(BaseTool):
                 else:
                     return "OK"
             else:
-                # 失败时返回错误信息
-                output = f"Command execution error (Exit Code: {result.returncode})"
-                if result.stderr:
-                    output += f"\nError Output: {result.stderr.strip() if result.stderr else result.stdout.strip()}"
-                return output
+                # 1. 优先获取错误内容
+                error_content = result.stderr.strip() if result.stderr.strip() else result.stdout.strip()
+                # 2. 构建一个清晰的、多段的错误报告
+                #    使用Markdown格式，LLM对此有很好的理解能力
+                error_report = (
+                    f"**[COMMAND_FAILED]**\n\n"
+                    f"**Exit Code:** `{result.returncode}`\n\n"
+                    f"**Error Details (STDERR/STDOUT):**\n"
+                    f"```\n"
+                    f"{error_content if error_content else 'No output was produced.'}\n"
+                    f"```"
+                )
+                return error_report
 
         except subprocess.TimeoutExpired:
             return f"Error: Command '{command}' timed out after {timeout} seconds."
