@@ -33,10 +33,10 @@ class TestingTool(BaseTool):
             },
             "raw_output": {
                 "type": "boolean",
-                "description": "Optional. If True (recommended), return complete raw shell output without formatting, "
-                               "truncation, or filtering. This preserves all error details, tracebacks, and context "
-                               "needed for effective problem diagnosis and resolution. If False, return a formatted "
-                               "summary that may omit important debugging information. Defaults to True.",
+                "description": "Optional. If True, return complete raw shell output without formatting, truncation, or filtering. "
+                               "This preserves all error details, tracebacks, and context needed for effective problem diagnosis and resolution. "
+                               "If False, return a formatted summary that may omit important debugging information. (The pytest-json-report plugin must be installed) "
+                               "Defaults to True.",
                 "default": True
             }
         },
@@ -156,7 +156,7 @@ class TestingTool(BaseTool):
                 if json_report_available:
                     return await self._parse_json_report_from_shell_output(result_output)
                 else:
-                    return self._parse_shell_output(result_output)
+                    return self._prepare_raw_output(result_output)
 
         except ValueError as e:
             return f"Error: {e}"
@@ -208,67 +208,6 @@ class TestingTool(BaseTool):
                 except Exception:
                     pass  # 忽略清理错误
 
-    def _parse_shell_output(self, shell_output: str) -> str:
-        """
-        解析ShellTool返回的标准pytest输出。
-
-        Args:
-            shell_output: ShellTool返回的输出
-
-        Returns:
-            str: 格式化的测试摘要
-        """
-        # 检查是否是错误输出（以"Command execution error"开头）
-        if shell_output.startswith("Command execution error"):
-            return f"Test execution failed: \n{shell_output}"
-
-        # 处理正常的pytest输出
-        lines = shell_output.split('\n')
-
-        # 查找测试结果行
-        test_result_line = ""
-        failed_tests = []
-        error_details = []
-        collecting_failure = False
-
-        for line in lines:
-            if "failed" in line and "passed" in line:
-                test_result_line = line
-            elif line.startswith("FAILED "):
-                failed_tests.append(line.replace("FAILED ", ""))
-            elif line.startswith("ERROR "):
-                failed_tests.append(line.replace("ERROR ", ""))
-            elif "FAILURES" in line or "ERRORS" in line:
-                collecting_failure = True
-            elif collecting_failure and line.startswith("E   "):
-                error_details.append(line.replace("E   ", ""))
-
-        # 构建摘要
-        if "failed" in test_result_line:
-            summary = f"Test Run Summary: \n{test_result_line}\n"
-
-            if failed_tests:
-                summary += f"\n--- Failed Tests ---\n"
-                for test in failed_tests[:3]:  # 只显示前3个失败测试
-                    summary += f"- {test}\n"
-
-            if error_details:
-                summary += f"\n--- Key Error Messages ---\n"
-                for error in error_details[:5]:  # 只显示前5个错误消息
-                    summary += f"- {error}\n"
-
-        elif "passed" in test_result_line:
-            summary = f"✅ All tests passed!\n{test_result_line}"
-        elif "collected 0 items" in shell_output:
-            if "error" in shell_output.lower():
-                summary = f"Test Result: No tests found due to collection errors.\n\nError details: \n{shell_output[:500]}"
-            else:
-                summary = "Test Result: No tests were found."
-        else:
-            summary = f"Test execution completed with unknown status: \n{shell_output[:500]}"
-
-        return summary
-
     def _summarize_json_report(self, report: dict) -> str:
         """解析JSON报告并创建摘要"""
         summary = report.get("summary", {})
@@ -286,13 +225,13 @@ class TestingTool(BaseTool):
                                 f"Error details: \n{error_msg}")
             return "Test Result: No tests were found."
 
-        passed_count = len(summary.get("passed", []))
-        failed_count = len(summary.get("failed", []))
-        error_count = len(summary.get("error", []))
+        passed_count = summary.get("passed", 0)
+        failed_count = summary.get("failed", 0)
+        error_count = summary.get("error", 0)
 
         # 构建摘要头部
         summary_str = (
-            f"Test Run Summary:\n"
+            f"Test Run Summary: \n"
             f"- Total Tests: {total_tests}\n"
             f"- ✅ Passed: {passed_count}\n"
             f"- ❌ Failed: {failed_count}\n"

@@ -8,8 +8,12 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from agent.programming_agent import ProgrammingAgent
 from core.llm_adapters import OpenAIAdapter
 
+request = """
+写一个注册与登录的功能组件，包含前端和后端，后端需要带数据层，前端风格为赛博风格。
+"""
 
-async def main():
+
+async def main(user_request: str, session_id: str = None):
     # 初始化LLM
     llm = OpenAIAdapter(
         model=os.getenv("OPENAI_MODEL"),
@@ -37,11 +41,6 @@ async def main():
             memory=memory
         )
 
-        user_request = """写一个商品搜索的功能组件，支持商品增删改查。
-后端需要带数据层，前端风格为游戏商城风格，组件居中显示，要兼容整个页面，页面的背景色为浅色系，与前端组件风格保持一致，字体颜色要与组件或背景颜色有对比，避免趋同。
-"""
-        session_id = "1"
-
         print("\n" + "=" * 60)
         start = time.time()
         # 执行任务
@@ -61,4 +60,4 @@ if __name__ == "__main__":
     os.environ["OPENAI_API_KEY"] = "sk-kQKMTKyEQA7X6eZ_AR72Cqvb2o7NgskyrKG9UdPqUPD8zu-_HeVs5Nie0_M"
     os.environ["OPENAI_API_BASE"] = "http://223.106.234.3:18273/v1"
     os.environ["OPENAI_MODEL"] = "gpt-4.1"
-    asyncio.run(main())
+    asyncio.run(main(user_request=request, session_id="1"))

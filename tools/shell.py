@@ -8,22 +8,6 @@ from typing import Set, Optional, Tuple
 from core.types import BaseTool
 from tools.input import HumanInputTool
 
-# 定义一个高危命令的黑名单
-# 这是一个基础列表，可以根据需要进行扩展
-DANGEROUS_COMMANDS: Set[str] = {
-    "rm",  # 文件删除
-    "chown",  # 所有权修改
-    "sudo",  # 提权
-    "su",  # 切换用户
-    "dd",  # 底层磁盘写入
-    "mkfs",  # 格式化文件系统
-    "fdisk",  # 磁盘分区
-    "reboot",  # 重启系统
-    "shutdown",  # 关机系统
-    "wget",  # 网络下载
-    "git",  # Git命令可能会克隆恶意仓库或修改配置
-}
-
 # 长期运行的服务命令关键词
 LONG_RUNNING_COMMANDS: Set[str] = {
     # Python
@@ -69,17 +53,18 @@ LONG_RUNNING_COMMANDS: Set[str] = {
 class ShellTool(BaseTool):
     name: str = "shell"
     description: str = (
-        "Executes a sandboxed shell command for tasks like installing dependencies or running tests. "
-        "High-risk commands like 'rm', 'mv', 'wget', 'git'... are forbidden."
-        "The command must be safe and not contain any dangerous operations."
-        "If it is a file or directory operation command, please refer to the tools of the filesystem."
+        "Executes a shell command within a secure sandbox.  This tool can automatically detect and handle long-running services "
+        "(like web servers) by running them in the background.  It has a built-in security firewall that blocks extremely "
+        "dangerous commands (e.g., `sudo`, `reboot`).  For some risky but potentially necessary commands (like `rm`), "
+        "it will prompt the human user for authorization before proceeding.  Use this for tasks like installing dependencies, "
+        "running tests, or managing processes."
     )
     parameters: dict = {
         "type": "object",
         "properties": {
             "command": {
                 "type": "string",
-                "description": "The shell command to execute. E.g., 'pip install flask' or 'uvicorn main:app --reload'.",
+                "description": "The shell command to execute. E.g., 'pip install --upgrade pip'.",
             },
             "timeout": {
                 "type": "integer",
@@ -96,15 +81,212 @@ class ShellTool(BaseTool):
         self._work_dir = os.path.abspath(work_dir)
         if not os.path.isdir(self._work_dir):
             os.makedirs(self._work_dir, exist_ok=True)
-        self._blacklisted_pattern = re.compile(
-            r'\b(' + '|'.join(re.escape(s) for s in DANGEROUS_COMMANDS) + r')\b',
-            re.IGNORECASE
-        )
         self._long_running_pattern = re.compile(
             r'\b(' + '|'.join(re.escape(s) for s in LONG_RUNNING_COMMANDS) + r')\b',
             re.IGNORECASE
         )
         self._human_input_tool = HumanInputTool()
+
+    async def run(self, command: str, timeout: int = 30) -> str:
+        """
+        Executes the shell command only if it passes the security check.
+        Enhanced with automatic virtual environment activation for Python commands.
+        """
+        print(f"\n--- SHELL TOOL: Received command '{command}' for execution ---")
+
+        # **核心安全步骤：执行前先检查**
+        if not self._is_command_safe(command):
+            print(f" - SECURITY WARNING: Command '{command}' contains a potentially dangerous keyword ('{command}').")
+            question = (f"The agent wants to execute a potentially dangerous command: {command}. "
+                        "This could lead to data loss or unintended system changes. "
+                        "Do you authorize this action? (y/n)")
+            response = await self._human_input_tool.run(question)
+            if response.lower().strip() in ["human responded: 'y'", "human responded: 'yes'"]:
+                print("   - Human authorized the command. Proceeding with caution.")
+            else:
+                print("   - Human denied the command. Execution aborted.")
+                error_message = (
+                    f"Error: Execution of command '{command}' is denied for security reasons. "
+                    f"This command appears to contain dangerous operations (absolute path deletion, system operations, etc.). "
+                    "Please check the command carefully or do it in another way."
+                )
+                print(f" - SECURITY ALERT: {error_message}")
+                return error_message
+
+        # 处理bash命令，如果设置了工作目录，先切换到工作目录
+        if command.strip() == "bash":
+            command = f"cd {self._work_dir}"
+
+        # 智能虚拟环境激活
+        if self._should_use_venv_for_command(command):
+            command = self._wrap_command_with_venv(command)
+
+        # 如果设置了工作目录且命令不是cd开头，自动添加工作目录切换
+        if self._work_dir and not command.strip().startswith("cd "):
+            command = f"cd {self._work_dir} && {command}"
+
+        # 检查是否为长期运行命令
+        if self._is_long_running_command(command):
+            print(f" - Detected long-running service command: {command}")
+            # 转换为后台命令
+            background_cmd, log_file = self._convert_to_background_command(command)
+            print(f" - Converting to background mode: {background_cmd}")
+            print(f" - Log file: {log_file}")
+
+            try:
+                result = subprocess.run(
+                    background_cmd,
+                    shell=True,
+                    capture_output=True,
+                    text=True,
+                    cwd=self._work_dir,
+                    timeout=5,  # 后台命令启动超时较短
+                    check=False,
+                    executable='/bin/bash'  # 确保支持source命令
+                )
+
+                if result.returncode == 0:
+                    # 等待一下让服务启动
+                    print(" - Waiting for service to start...")
+                    time.sleep(5)  # 给服务更多时间启动
+
+                    # 自动检查日志状态
+                    log_status = self._check_service_logs(log_file, command)
+                    return log_status
+                else:
+                    return f"STDERR: {result.stderr.strip()}"
+
+            except subprocess.TimeoutExpired:
+                return f"Background cmd timeout, but service may still be starting: {command}"
+            except Exception as e:
+                return f"An unexpected error occurred in ShellTool: {e}"
+
+        print(f" - Command deemed safe. Executing in '{self._work_dir}'...")
+        print(f" - Final command: {command}")
+
+        try:
+            result = subprocess.run(
+                command,
+                shell=True,
+                capture_output=True,
+                text=True,
+                cwd=self._work_dir,
+                timeout=timeout,
+                check=False,
+                executable='/bin/bash'  # 确保支持source命令
+            )
+
+            # 成功时只返回STDOUT，失败时包含错误信息
+            if result.returncode == 0:
+                if result.stdout:
+                    return result.stdout.strip()
+                else:
+                    return "OK"
+            else:
+                # 1. 优先获取错误内容
+                error_content = result.stderr.strip() if result.stderr.strip() else result.stdout.strip()
+                # 2. 构建一个清晰的、多段的错误报告
+                #    使用Markdown格式，LLM对此有很好的理解能力
+                error_report = (
+                    f"**[COMMAND_FAILED]**\n\n"
+                    f"**Exit Code:** `{result.returncode}`\n\n"
+                    f"**Error Details:**\n"
+                    f"```\n"
+                    f"{error_content if error_content else 'No output was produced.'}\n"
+                    f"```"
+                )
+                return error_report
+
+        except subprocess.TimeoutExpired:
+            return f"Error: Command '{command}' timed out after {timeout} seconds."
+        except Exception as e:
+            return f"An unexpected error occurred in ShellTool: {e}"
+
+    def _is_command_safe(self, command: str) -> bool:
+        """
+        Performs a security check on the command to prevent execution of dangerous commands.
+        依赖沙盒机制，只禁止最危险的操作。
+        """
+        # 使用shlex.split来安全地解析命令，避免被复杂的命令绕过
+        try:
+            parts = shlex.split(command)
+        except ValueError:
+            return False
+
+        if not parts:
+            return False
+
+        # 如果是rm命令，使用专门的rm安全检查
+        if 'rm' in command.lower():
+            return self._is_safe_rm_operation(command)
+
+        # 只检查最危险的操作 - 系统关键操作
+        extremely_dangerous_patterns = [
+            # 系统关键操作
+            r'\bsudo\b',  # 提权操作
+            r'\bsu\b',  # 用户切换
+            r'\breboot\b',  # 重启系统
+            r'\bshutdown\b',  # 关机系统
+            r'\bchown\b',  # 所有权修改
+            r'\bmkfs\b',  # 格式化文件系统
+            r'\bfdisk\b',  # 磁盘分区
+            r'\bdd\b.*if=',  # 底层磁盘写入
+        ]
+
+        # 网络相关（可选择性允许某些）
+        network_dangerous_patterns = [
+            r'\bwget\b.*http',  # 下载任意网络文件
+            r'\bcurl\b.*-o',  # 下载并保存文件
+        ]
+
+        all_dangerous = extremely_dangerous_patterns + network_dangerous_patterns
+
+        for pattern in all_dangerous:
+            if re.search(pattern, command, re.IGNORECASE):
+                print(f" - SECURITY ALERT: Command contains dangerous pattern: {pattern}")
+                return False
+
+        # 特殊检查：git操作（某些git操作可能是安全的）
+        if 'git' in command.lower():
+            # 允许常见的安全git操作
+            safe_git_patterns = [
+                r'git\s+status',
+                r'git\s+log',
+                r'git\s+diff',
+                r'git\s+branch',
+                r'git\s+add\s+\.',
+                r'git\s+commit',
+                r'git\s+push',
+                r'git\s+pull',
+            ]
+
+            git_safe = any(re.search(pattern, command, re.IGNORECASE) for pattern in safe_git_patterns)
+            if not git_safe:
+                print(f" - SECURITY ALERT: Git operation not in safe list")
+                return False
+
+        return True
+
+    def _is_safe_rm_operation(self, command: str) -> bool:
+        """
+        在沙盒环境下，大多数rm操作都是相对安全的
+        只检查最危险的绝对路径操作
+        """
+        extremely_dangerous_rm_patterns = [
+            r'rm\s+-rf?\s+/\s*$',  # rm -rf /
+            r'rm\s+-rf?\s+/\w+',  # rm -rf /any-absolute-path
+            r'rm\s+-rf?\s+~/\s*$',  # rm -rf ~/
+            r'rm\s+-rf?\s+\*\s*$',  # rm -rf *
+            r'rm\s+-rf?\s+\.\.\s*',  # rm -rf ..（可能逃离沙盒）
+        ]
+
+        for pattern in extremely_dangerous_rm_patterns:
+            if re.search(pattern, command, re.IGNORECASE):
+                return False
+
+        # 在工作目录沙盒内的rm操作，默认认为是安全的
+        print(f" - SECURITY CHECK: rm operation appears safe within sandbox")
+        return True
 
     def _find_virtual_environment(self) -> Optional[Tuple[str, str]]:
         """
@@ -289,139 +471,3 @@ class ShellTool(BaseTool):
         finally:
             if os.path.exists(log_file):
                 os.remove(log_file)
-
-    def _is_command_safe(self, command: str) -> bool:
-        """
-        Performs a security check on the command to prevent execution of dangerous commands.
-        """
-        # 使用shlex.split来安全地解析命令，避免被复杂的命令绕过
-        # 例如： "echo 'hello'; rm -rf /"
-        try:
-            parts = shlex.split(command)
-        except ValueError:
-            # 如果命令包含未闭合的引号，shlex会报错
-            return False
-
-        if not parts:
-            return False  # 空命令不安全
-
-        if self._blacklisted_pattern.search(command):
-            print(f" - SECURITY ALERT: Command '{command}' contains a blacklisted keyword.")
-            return False
-
-        return True
-
-    async def run(self, command: str, timeout: int = 30) -> str:
-        """
-        Executes the shell command only if it passes the security check.
-        Enhanced with automatic virtual environment activation for Python commands.
-        """
-        print(f"\n--- SHELL TOOL: Received command '{command}' for execution ---")
-
-        # **核心安全步骤：执行前先检查**
-        if not self._is_command_safe(command):
-            print(f" - SECURITY WARNING: Command '{command}' contains a potentially dangerous keyword ('{command}').")
-            question = (f"The agent wants to execute a potentially dangerous command: {command}. "
-                        "This could lead to data loss or unintended system changes. "
-                        "Do you authorize this action? (y/n)")
-            response = await self._human_input_tool.run(question)
-            if response.lower().strip() in ["human responded: 'y'", "human responded: 'yes'"]:
-                print("   - Human authorized the command. Proceeding with caution.")
-            else:
-                print("   - Human denied the command. Execution aborted.")
-                error_message = (
-                    f"Error: Execution of command '{command}' is denied for security reasons. "
-                    f"Forbidden commands include: {', '.join(sorted(DANGEROUS_COMMANDS))}."
-                    "Please check the command carefully or do it in another way."
-                )
-                print(f" - SECURITY ALERT: {error_message}")
-                return error_message
-
-        # 处理bash命令，如果设置了工作目录，先切换到工作目录
-        if command.strip() == "bash":
-            command = f"cd {self._work_dir}"
-
-        # 智能虚拟环境激活
-        if self._should_use_venv_for_command(command):
-            command = self._wrap_command_with_venv(command)
-
-        # 如果设置了工作目录且命令不是cd开头，自动添加工作目录切换
-        if self._work_dir and not command.strip().startswith("cd "):
-            command = f"cd {self._work_dir} && {command}"
-
-        # 检查是否为长期运行命令
-        if self._is_long_running_command(command):
-            print(f" - Detected long-running service command: {command}")
-            # 转换为后台命令
-            background_cmd, log_file = self._convert_to_background_command(command)
-            print(f" - Converting to background mode: {background_cmd}")
-            print(f" - Log file: {log_file}")
-
-            try:
-                result = subprocess.run(
-                    background_cmd,
-                    shell=True,
-                    capture_output=True,
-                    text=True,
-                    cwd=self._work_dir,
-                    timeout=5,  # 后台命令启动超时较短
-                    check=False,
-                    executable='/bin/bash'  # 确保支持source命令
-                )
-
-                if result.returncode == 0:
-                    # 等待一下让服务启动
-                    print(" - Waiting for service to start...")
-                    time.sleep(5)  # 给服务更多时间启动
-
-                    # 自动检查日志状态
-                    log_status = self._check_service_logs(log_file, command)
-                    return log_status
-                else:
-                    return f"STDERR: {result.stderr.strip()}"
-
-            except subprocess.TimeoutExpired:
-                return f"Background cmd timeout, but service may still be starting: {command}"
-            except Exception as e:
-                return f"An unexpected error occurred in ShellTool: {e}"
-
-        print(f" - Command deemed safe. Executing in '{self._work_dir}'...")
-        print(f" - Final command: {command}")
-
-        try:
-            result = subprocess.run(
-                command,
-                shell=True,
-                capture_output=True,
-                text=True,
-                cwd=self._work_dir,
-                timeout=timeout,
-                check=False,
-                executable='/bin/bash'  # 确保支持source命令
-            )
-
-            # 成功时只返回STDOUT，失败时包含错误信息
-            if result.returncode == 0:
-                if result.stdout:
-                    return result.stdout.strip()
-                else:
-                    return "OK"
-            else:
-                # 1. 优先获取错误内容
-                error_content = result.stderr.strip() if result.stderr.strip() else result.stdout.strip()
-                # 2. 构建一个清晰的、多段的错误报告
-                #    使用Markdown格式，LLM对此有很好的理解能力
-                error_report = (
-                    f"**[COMMAND_FAILED]**\n\n"
-                    f"**Exit Code:** `{result.returncode}`\n\n"
-                    f"**Error Details (STDERR/STDOUT):**\n"
-                    f"```\n"
-                    f"{error_content if error_content else 'No output was produced.'}\n"
-                    f"```"
-                )
-                return error_report
-
-        except subprocess.TimeoutExpired:
-            return f"Error: Command '{command}' timed out after {timeout} seconds."
-        except Exception as e:
-            return f"An unexpected error occurred in ShellTool: {e}"
