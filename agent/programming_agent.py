@@ -12,6 +12,7 @@ from service.knowledge_base_service import knowledge_service
 from tools import SearchTool
 from tools.browser import BrowserTool
 from tools.code_editor import CodeEditorTool
+from tools.code_linter import CodeLinterTool
 from tools.context_files import ContextFilesTool
 from tools.filesystem import FileSystemTool
 from tools.shell import ShellTool
@@ -56,6 +57,7 @@ class ProgrammingAgent(PlanningAgent):
             ShellTool(work_dir=workspace),
             FileSystemTool(work_dir=workspace),
             CodeEditorTool(work_dir=workspace),
+            CodeLinterTool(work_dir=workspace),
             TestingTool(work_dir=workspace),
             BrowserTool(work_dir=workspace),
             SearchTool(

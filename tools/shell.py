@@ -1,53 +1,20 @@
+import datetime
+import hashlib
 import os
 import re
 import shlex  # 引入shlex进行更安全的命令解析
 import subprocess
 import time
-from typing import Set, Optional, Tuple
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import List, Optional, Set, Tuple
 
 from core.types import BaseTool
 from tools.input import HumanInputTool
 
-# 长期运行的服务命令关键词
-LONG_RUNNING_COMMANDS: Set[str] = {
-    # Python
-    "uvicorn",
-    "gunicorn",
-    "flask run",
-    "python manage.py runserver",  # Django
-    "daphne",  # Django Channels
-    "streamlit run",  # Streamlit
 
-    # Node.js / JavaScript / TypeScript
-    "npm run",  # **匹配所有 `npm run <script>` 形式的命令**
-    "npm start",  # 保留以防万一
-    "pnpm run",  # 匹配所有 `pnpm run <script>`，例如 pnpm run dev
-    "pnpm dev",  # 明确添加 pnpm dev 以防万一
-    "pnpm start",
-    "yarn dev",  # yarn run dev 的简写
-    "yarn start",
-    "node ",  # 匹配直接用node启动的服务器，注意后面的空格
-    "next start",
-    "nuxt start",
-    "vite dev",  # 明确指定vite dev
-    "vite preview",  # 明确指定vite preview
-    "vite --",  # vite 带参数的情况
-
-    # General
-    "serve",
-    "http-server",
-    "python -m http.server",  # Python HTTP server
-    "python3 -m http.server",
-
-    # Go
-    "go run main.go",  # Often long-running for web servers
-
-    # Ruby
-    "rails server",
-
-    # Java (less common for shell tool, but possible)
-    "java -jar",
-}
+# ShellTool现在使用预处理器架构来处理特定类型的命令
+# 所有命令特化逻辑都在BaseShellPreProcessor的子类中实现
 
 
 class ShellTool(BaseTool):
@@ -76,27 +43,27 @@ class ShellTool(BaseTool):
     }
 
     _work_dir: str
+    _preprocessor_chain: 'ShellPreProcessorChain'
 
-    def __init__(self, work_dir: str = "workspace"):
+    def __init__(self, work_dir: str = "workspace", preprocessor_chain: Optional['ShellPreProcessorChain'] = None):
         self._work_dir = os.path.abspath(work_dir)
         if not os.path.isdir(self._work_dir):
             os.makedirs(self._work_dir, exist_ok=True)
-        self._long_running_pattern = re.compile(
-            r'\b(' + '|'.join(re.escape(s) for s in LONG_RUNNING_COMMANDS) + r')\b',
-            re.IGNORECASE
-        )
+
+        # 使用传入的预处理器链，或创建默认的
+        self._preprocessor_chain = preprocessor_chain or ShellPreProcessorChain()
         self._human_input_tool = HumanInputTool()
 
     async def run(self, command: str, timeout: int = 30) -> str:
         """
         Executes the shell command only if it passes the security check.
-        Enhanced with automatic virtual environment activation for Python commands.
+        Uses preprocessor chain to handle command-specific logic.
         """
         print(f"\n--- SHELL TOOL: Received command '{command}' for execution ---")
 
         # **核心安全步骤：执行前先检查**
         if not self._is_command_safe(command):
-            print(f" - SECURITY WARNING: Command '{command}' contains a potentially dangerous keyword ('{command}').")
+            print(f" - SECURITY WARNING: Command '{command}' contains a potentially dangerous keyword.")
             question = (f"The agent wants to execute a potentially dangerous command: {command}. "
                         "This could lead to data loss or unintended system changes. "
                         "Do you authorize this action? (y/n)")
@@ -113,56 +80,64 @@ class ShellTool(BaseTool):
                 print(f" - SECURITY ALERT: {error_message}")
                 return error_message
 
-        # 处理bash命令，如果设置了工作目录，先切换到工作目录
-        if command.strip() == "bash":
-            command = f"cd {self._work_dir}"
+        # **使用预处理器链处理命令**
+        print(" - Processing command through preprocessor chain...")
+        processing_result = self._preprocessor_chain.process(command, self._work_dir)
 
-        # 智能虚拟环境激活
-        if self._should_use_venv_for_command(command):
-            command = self._wrap_command_with_venv(command)
+        # 显示预处理信息
+        for note in processing_result.preprocessing_notes:
+            print(f" - {note}")
 
-        # 如果设置了工作目录且命令不是cd开头，自动添加工作目录切换
-        if self._work_dir and not command.strip().startswith("cd "):
-            command = f"cd {self._work_dir} && {command}"
+        final_command = processing_result.modified_command
+        print(f" - Final command: {final_command}")
 
-        # 检查是否为长期运行命令
-        if self._is_long_running_command(command):
-            print(f" - Detected long-running service command: {command}")
-            # 转换为后台命令
-            background_cmd, log_file = self._convert_to_background_command(command)
-            print(f" - Converting to background mode: {background_cmd}")
-            print(f" - Log file: {log_file}")
+        # **处理后台命令**
+        if processing_result.is_background:
+            return await self._execute_background_command(
+                final_command,
+                processing_result.background_info
+            )
 
-            try:
-                result = subprocess.run(
-                    background_cmd,
-                    shell=True,
-                    capture_output=True,
-                    text=True,
-                    cwd=self._work_dir,
-                    timeout=5,  # 后台命令启动超时较短
-                    check=False,
-                    executable='/bin/bash'  # 确保支持source命令
-                )
+        # **处理普通命令**
+        return await self._execute_regular_command(final_command, timeout)
 
-                if result.returncode == 0:
-                    # 等待一下让服务启动
-                    print(" - Waiting for service to start...")
-                    time.sleep(5)  # 给服务更多时间启动
+    async def _execute_background_command(self, command: str, background_info: dict) -> str:
+        """执行后台命令"""
+        log_file = background_info["log_file"]
+        original_command = background_info["original_command"]
+        bg_timeout = background_info.get("timeout", 5)
 
-                    # 自动检查日志状态
-                    log_status = self._check_service_logs(log_file, command)
-                    return log_status
-                else:
-                    return f"STDERR: {result.stderr.strip()}"
+        try:
+            result = subprocess.run(
+                command,
+                shell=True,
+                capture_output=True,
+                text=True,
+                cwd=self._work_dir,
+                timeout=bg_timeout,
+                check=False,
+                executable='/bin/bash'
+            )
 
-            except subprocess.TimeoutExpired:
-                return f"Background cmd timeout, but service may still be starting: {command}"
-            except Exception as e:
-                return f"An unexpected error occurred in ShellTool: {e}"
+            if result.returncode == 0:
+                # 等待一下让服务启动
+                print(" - Waiting for service to start...")
+                time.sleep(5)
 
+                # 自动检查日志状态
+                log_status = self._check_service_logs(log_file, original_command)
+                return log_status
+            else:
+                return f"STDERR: {result.stderr.strip()}"
+
+        except subprocess.TimeoutExpired:
+            return f"Background cmd timeout, but service may still be starting: {original_command}"
+        except Exception as e:
+            return f"An unexpected error occurred in ShellTool: {e}"
+
+    async def _execute_regular_command(self, command: str, timeout: int) -> str:
+        """执行普通命令"""
         print(f" - Command deemed safe. Executing in '{self._work_dir}'...")
-        print(f" - Final command: {command}")
 
         try:
             result = subprocess.run(
@@ -173,20 +148,17 @@ class ShellTool(BaseTool):
                 cwd=self._work_dir,
                 timeout=timeout,
                 check=False,
-                executable='/bin/bash'  # 确保支持source命令
+                executable='/bin/bash'
             )
 
-            # 成功时只返回STDOUT，失败时包含错误信息
             if result.returncode == 0:
-                if result.stdout:
-                    return result.stdout.strip()
+                if result.stderr or result.stdout:
+                    return result.stderr.strip() if result.stderr.strip() else result.stdout.strip()
                 else:
                     return "OK"
             else:
-                # 1. 优先获取错误内容
+                # 构建清晰的错误报告
                 error_content = result.stderr.strip() if result.stderr.strip() else result.stdout.strip()
-                # 2. 构建一个清晰的、多段的错误报告
-                #    使用Markdown格式，LLM对此有很好的理解能力
                 error_report = (
                     f"**[COMMAND_FAILED]**\n\n"
                     f"**Exit Code:** `{result.returncode}`\n\n"
@@ -288,148 +260,17 @@ class ShellTool(BaseTool):
         print(f" - SECURITY CHECK: rm operation appears safe within sandbox")
         return True
 
-    def _find_virtual_environment(self) -> Optional[Tuple[str, str]]:
-        """
-        寻找项目中的虚拟环境。
-        
-        Returns:
-            Tuple[str, str] | None: (python_path, activate_script_path) 或 None
-        """
-        # 常见的虚拟环境路径模式
-        venv_patterns = [
-            "backend/venv",
-            "venv",
-            ".venv",
-            "env",
-            ".env"
-        ]
+    def list_preprocessors(self) -> List[str]:
+        """列出当前注册的预处理器"""
+        return self._preprocessor_chain.list_processors()
 
-        for pattern in venv_patterns:
-            venv_dir = os.path.join(self._work_dir, pattern)
-            if os.path.isdir(venv_dir):
-                # 检查Python可执行文件
-                python_path = os.path.join(venv_dir, "bin", "python")
-                activate_script = os.path.join(venv_dir, "bin", "activate")
+    def add_preprocessor(self, processor):
+        """添加自定义预处理器"""
+        self._preprocessor_chain.register(processor)
 
-                if os.path.exists(python_path) and os.path.exists(activate_script):
-                    print(f" - Found virtual environment: {pattern}")
-                    return python_path, activate_script
-
-        return None
-
-    def _should_use_venv_for_command(self, command: str) -> bool:
-        """
-        判断命令是否应该在虚拟环境中执行。
-        
-        Args:
-            command: 要执行的命令
-            
-        Returns:
-            bool: 是否应该使用虚拟环境
-        """
-        python_indicators = [
-            "python", "pip", "pytest", "uvicorn", "fastapi",
-            "flask", "django-admin", "manage.py"
-        ]
-
-        # 检查命令是否包含Python相关的关键词
-        command_lower = command.lower()
-        return any(indicator in command_lower for indicator in python_indicators)
-
-    def _wrap_command_with_venv(self, command: str) -> str:
-        """
-        将命令包装为在虚拟环境中执行。
-        
-        Args:
-            command: 原始命令
-            
-        Returns:
-            str: 包装后的命令
-        """
-        venv_info = self._find_virtual_environment()
-        if not venv_info:
-            print(" - No virtual environment found, using system Python")
-            return command
-
-        python_path, activate_script = venv_info
-
-        # 检查命令是否已经明确指定了venv路径
-        if self._work_dir in command and ("venv/bin/" in command or ".venv/bin/" in command):
-            # 如果命令已经指定了venv路径，将其转换为激活模式
-            print(" - Converting explicit venv path to activation mode")
-            # 替换显式的venv/bin/python为相对路径
-            relative_python = os.path.relpath(python_path, self._work_dir)
-            command = command.replace(relative_python, "python")
-            command = command.replace("venv/bin/python", "python")
-            command = command.replace(".venv/bin/python", "python")
-
-        # 构建激活命令
-        # 使用 && 确保激活成功后再执行命令
-        wrapped_command = f"source {activate_script} && {command}"
-        print(f" - Wrapping with virtual environment activation")
-        return wrapped_command
-
-    def _is_long_running_command(self, command: str) -> bool:
-        """检查命令是否为长期运行服务命令"""
-
-        # 排除初始化和安装类命令，这些不是长期运行服务
-        initialization_patterns = [
-            r'npm\s+create',  # npm create xxx
-            r'npm\s+install',  # npm install
-            r'npm\s+i\b',  # npm i
-            r'yarn\s+create',  # yarn create xxx
-            r'yarn\s+install',  # yarn install
-            r'pnpm\s+install',  # pnpm install
-            r'pnpm\s+i\b',
-            r'pnpm\s+add',
-            r'pip\s+install',  # pip install xxx
-            r'poetry\s+install',  # poetry install
-            r'composer\s+install',  # composer install
-            r'bundle\s+install',  # bundle install (Ruby)
-        ]
-
-        # 排除构建和测试类命令，这些是短期任务
-        build_patterns = [
-            r'npm\s+run\s+build',  # npm run build
-            r'npm\s+run\s+test',  # npm run test
-            r'yarn\s+build',  # yarn build
-            r'yarn\s+test',  # yarn test
-            r'pnpm\s+run\s+build',
-            r'pnpm\s+run\s+test',
-            r'pnpm\s+build',  # pnpm build
-            r'pnpm\s+test',  # pnpm test
-            r'vite\s+build',  # vite build
-            r'next\s+build',  # next build
-            r'nuxt\s+build',  # nuxt build
-        ]
-
-        # 如果命令匹配初始化或构建模式，直接返回False
-        for pattern in initialization_patterns + build_patterns:
-            if re.search(pattern, command, re.IGNORECASE):
-                return False
-
-        # 然后再检查是否为长期运行命令
-        return self._long_running_pattern.search(command) is not None
-
-    def _convert_to_background_command(self, command: str) -> tuple[str, str]:
-        """将长期运行命令转换为后台运行格式，返回(后台命令, 日志文件路径)"""
-        import hashlib
-        import datetime
-
-        # 基于命令和时间生成唯一的日志文件名
-        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        command_hash = hashlib.md5(command.encode()).hexdigest()[:8]
-        log_file = os.path.join(self._work_dir, f"service_{timestamp}_{command_hash}.log")
-
-        # 对于复合命令（包含&&, ||, ;等），需要用bash -c包装
-        if any(op in command for op in ['&&', '||', ';', '|']):
-            # 使用bash -c确保复合命令能正确执行
-            background_cmd = f"nohup bash -c '{command}' > {log_file} 2>&1 &"
-        else:
-            # 直接使用nohup
-            background_cmd = f"nohup {command} > {log_file} 2>&1 &"
-
-        return background_cmd, log_file
+    def remove_preprocessor(self, processor_name: str):
+        """移除预处理器"""
+        self._preprocessor_chain.unregister(processor_name)
 
     def _check_service_logs(self, log_file: str, command: str) -> str:
         """检查服务日志，判断启动状态"""
@@ -471,3 +312,390 @@ class ShellTool(BaseTool):
         finally:
             if os.path.exists(log_file):
                 os.remove(log_file)
+
+
+class ShellPreProcessorChain:
+    """Shell命令预处理器链"""
+
+    def __init__(self):
+        self._processors: List[BaseShellPreProcessor] = []
+        self._register_default_processors()
+
+    def _register_default_processors(self):
+        """注册默认的预处理器"""
+        self.register(WorkDirectoryPreProcessor())
+        self.register(LongRunningCommandPreProcessor())
+        self.register(PythonVenvPreProcessor())
+        self.register(CurlPreProcessor())
+
+    def register(self, processor: 'BaseShellPreProcessor'):
+        """注册预处理器"""
+        self._processors.append(processor)
+        # 按优先级排序
+        self._processors.sort(key=lambda p: p.priority)
+
+    def unregister(self, processor_name: str):
+        """注销预处理器"""
+        self._processors = [p for p in self._processors if p.name != processor_name]
+
+    def process(self, command: str, work_dir: str) -> 'CommandProcessingResult':
+        """处理命令，按优先级依次应用可用的预处理器"""
+        current_command = command
+        all_notes = []
+        is_background = False
+        background_info = None
+
+        for processor in self._processors:
+            if processor.can_process(current_command, work_dir):
+                print(f" - Applying {processor.name} preprocessor")
+                result = processor.process(current_command, work_dir)
+
+                # 更新命令和状态
+                current_command = result.modified_command
+                all_notes.extend(result.preprocessing_notes)
+
+                # 后台执行标志只能设置一次
+                if result.is_background:
+                    is_background = True
+                    background_info = result.background_info
+                    break  # 后台命令不继续处理
+
+        return CommandProcessingResult(
+            modified_command=current_command,
+            is_background=is_background,
+            background_info=background_info,
+            preprocessing_notes=all_notes
+        )
+
+    def list_processors(self) -> List[str]:
+        """列出所有注册的预处理器"""
+        return [f"{p.name} (priority: {p.priority})" for p in self._processors]
+
+
+@dataclass
+class CommandProcessingResult:
+    """命令处理结果"""
+    modified_command: str
+    is_background: bool = False
+    background_info: Optional[dict] = None
+    preprocessing_notes: List[str] = None
+
+    def __post_init__(self):
+        if self.preprocessing_notes is None:
+            self.preprocessing_notes = []
+
+
+class BaseShellPreProcessor(ABC):
+    """Shell命令预处理器抽象基类"""
+
+    @property
+    @abstractmethod
+    def name(self) -> str:
+        """预处理器名称"""
+        pass
+
+    @property
+    @abstractmethod
+    def priority(self) -> int:
+        """处理优先级，数值越小优先级越高"""
+        pass
+
+    @abstractmethod
+    def can_process(self, command: str, work_dir: str) -> bool:
+        """判断是否能处理这个命令"""
+        pass
+
+    @abstractmethod
+    def process(self, command: str, work_dir: str) -> CommandProcessingResult:
+        """处理命令，返回处理结果"""
+        pass
+
+
+class WorkDirectoryPreProcessor(BaseShellPreProcessor):
+    """工作目录预处理器"""
+
+    @property
+    def name(self) -> str:
+        return "work_directory"
+
+    @property
+    def priority(self) -> int:
+        return 50  # 高优先级，最早执行
+
+    def can_process(self, command: str, work_dir: str) -> bool:
+        """总是可以处理（除非命令已经是cd开头）"""
+        return work_dir and not command.strip().startswith("cd ")
+
+    def process(self, command: str, work_dir: str) -> CommandProcessingResult:
+        """为命令添加工作目录切换"""
+        # 处理bash命令的特殊情况
+        if command.strip() == "bash":
+            modified_command = f"cd {work_dir}"
+            note = "Converting bash command to directory change"
+        else:
+            modified_command = f"cd {work_dir} && {command}"
+            note = f"Adding work directory: {work_dir}"
+
+        return CommandProcessingResult(
+            modified_command=modified_command,
+            preprocessing_notes=[note]
+        )
+
+
+class LongRunningCommandPreProcessor(BaseShellPreProcessor):
+    """长期运行命令预处理器"""
+
+    # 长期运行的服务命令关键词
+    LONG_RUNNING_COMMANDS: Set[str] = {
+        # Python
+        "uvicorn", "gunicorn", "flask run", "python manage.py runserver",
+        "daphne", "streamlit run",
+
+        # Node.js / JavaScript / TypeScript
+        "npm run", "npm start", "pnpm run", "pnpm dev", "pnpm start",
+        "yarn dev", "yarn start", "node ", "next start", "nuxt start",
+        "vite dev", "vite preview", "vite --",
+
+        # General
+        "serve", "http-server", "python -m http.server", "python3 -m http.server",
+
+        # Go
+        "go run main.go",
+
+        # Ruby
+        "rails server",
+
+        # Java
+        "java -jar",
+    }
+
+    @property
+    def name(self) -> str:
+        return "long_running_command"
+
+    @property
+    def priority(self) -> int:
+        return 200  # 较低优先级，在其他处理器后执行
+
+    def __init__(self):
+        self._long_running_pattern = re.compile(
+            r'\b(' + '|'.join(re.escape(s) for s in self.LONG_RUNNING_COMMANDS) + r')\b',
+            re.IGNORECASE
+        )
+
+    def can_process(self, command: str, work_dir: str) -> bool:
+        """判断是否为长期运行命令"""
+        # 排除初始化和安装类命令
+        initialization_patterns = [
+            r'npm\s+create', r'npm\s+install', r'npm\s+i\b',
+            r'yarn\s+create', r'yarn\s+install',
+            r'pnpm\s+install', r'pnpm\s+i\b', r'pnpm\s+add',
+            r'pip\s+install', r'poetry\s+install',
+            r'composer\s+install', r'bundle\s+install',
+        ]
+
+        # 排除构建和测试类命令
+        build_patterns = [
+            r'npm\s+run\s+build', r'npm\s+run\s+test',
+            r'yarn\s+build', r'yarn\s+test',
+            r'pnpm\s+run\s+build', r'pnpm\s+run\s+test', r'pnpm\s+build', r'pnpm\s+test',
+            r'vite\s+build', r'next\s+build', r'nuxt\s+build',
+        ]
+
+        # 如果匹配初始化或构建模式，不是长期运行命令
+        for pattern in initialization_patterns + build_patterns:
+            if re.search(pattern, command, re.IGNORECASE):
+                return False
+
+        # 检查是否匹配长期运行命令模式
+        return self._long_running_pattern.search(command) is not None
+
+    def process(self, command: str, work_dir: str) -> CommandProcessingResult:
+        """将长期运行命令转换为后台运行"""
+        background_cmd, log_file = self._convert_to_background_command(command, work_dir)
+
+        return CommandProcessingResult(
+            modified_command=background_cmd,
+            is_background=True,
+            background_info={
+                "log_file": log_file,
+                "original_command": command,
+                "timeout": 5  # 后台命令启动超时较短
+            },
+            preprocessing_notes=[
+                f"Detected long-running service command: {command}",
+                f"Converting to background mode: {background_cmd}",
+                f"Log file: {log_file}"
+            ]
+        )
+
+    def _convert_to_background_command(self, command: str, work_dir: str) -> Tuple[str, str]:
+        """将长期运行命令转换为后台运行格式"""
+        # 基于命令和时间生成唯一的日志文件名
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        command_hash = hashlib.md5(command.encode()).hexdigest()[:8]
+        log_file = os.path.join(work_dir, f"service_{timestamp}_{command_hash}.log")
+
+        # 对于复合命令（包含&&, ||, ;等），需要用bash -c包装
+        if any(op in command for op in ['&&', '||', ';', '|']):
+            background_cmd = f"nohup bash -c '{command}' > {log_file} 2>&1 &"
+        else:
+            background_cmd = f"nohup {command} > {log_file} 2>&1 &"
+
+        return background_cmd, log_file
+
+
+class PythonVenvPreProcessor(BaseShellPreProcessor):
+    """Python虚拟环境预处理器"""
+
+    @property
+    def name(self) -> str:
+        return "python_venv"
+
+    @property
+    def priority(self) -> int:
+        return 100  # 中等优先级
+
+    def can_process(self, command: str, work_dir: str) -> bool:
+        """判断命令是否需要Python虚拟环境处理"""
+        python_indicators = [
+            "python", "pip", "pytest", "uvicorn", "fastapi",
+            "flask", "django-admin", "manage.py", "gunicorn",
+            "streamlit", "daphne"
+        ]
+
+        command_lower = command.lower()
+        return any(indicator in command_lower for indicator in python_indicators)
+
+    def process(self, command: str, work_dir: str) -> CommandProcessingResult:
+        """将命令包装为在虚拟环境中执行"""
+        venv_info = self._find_virtual_environment(work_dir)
+        if not venv_info:
+            return CommandProcessingResult(
+                modified_command=command,
+                preprocessing_notes=["No virtual environment found, using system Python"]
+            )
+
+        python_path, activate_script = venv_info
+
+        # 检查命令是否已经明确指定了venv路径
+        if work_dir in command and ("venv/bin/" in command or ".venv/bin/" in command):
+            # 转换显式的venv路径为激活模式
+            relative_python = os.path.relpath(python_path, work_dir)
+            command = command.replace(relative_python, "python")
+            command = command.replace("venv/bin/python", "python")
+            command = command.replace(".venv/bin/python", "python")
+            note = "Converting explicit venv path to activation mode"
+        else:
+            note = "Wrapping with virtual environment activation"
+
+        # 构建激活命令
+        wrapped_command = f"source {activate_script} && {command}"
+
+        return CommandProcessingResult(
+            modified_command=wrapped_command,
+            preprocessing_notes=[note, f"Using virtual environment: {os.path.dirname(activate_script)}"]
+        )
+
+    def _find_virtual_environment(self, work_dir: str) -> Optional[Tuple[str, str]]:
+        """寻找项目中的虚拟环境"""
+        venv_patterns = [
+            "backend/venv",
+            "venv",
+            ".venv",
+            "env",
+            ".env"
+        ]
+
+        for pattern in venv_patterns:
+            venv_dir = os.path.join(work_dir, pattern)
+            if os.path.isdir(venv_dir):
+                python_path = os.path.join(venv_dir, "bin", "python")
+                activate_script = os.path.join(venv_dir, "bin", "activate")
+
+                if os.path.exists(python_path) and os.path.exists(activate_script):
+                    return python_path, activate_script
+
+        return None
+
+
+class CurlPreProcessor(BaseShellPreProcessor):
+    """
+    一个专门用于增强`curl`命令的预处理器。
+    它会自动添加-L（跟随重定向）和-i（包含响应头）参数，
+    以提供更丰富、更准确的网络请求反馈。
+    """
+
+    @property
+    def name(self) -> str:
+        return "curl_enhancer"
+
+    @property
+    def priority(self) -> int:
+        # 它的优先级应该比较高，在venv等处理器之前或之后都可以，
+        # 但必须在WorkDirectoryPreProcessor之后。150是一个安全的值。
+        return 150
+
+    def can_process(self, command: str, work_dir: str) -> bool:
+        """
+        判断命令是否是一个需要增强的curl命令。
+        """
+        # 使用shlex安全解析，只检查第一个词是否是curl
+        try:
+            parts = shlex.split(command)
+            return parts and "curl" in parts
+        except ValueError:
+            return False
+
+    def process(self, command: str, work_dir: str) -> CommandProcessingResult:
+        """
+        为curl命令添加 -L 和 -i 参数。
+        """
+        sub_commands = command.split("&&")
+        new_sub_commands = []
+        enhanced = False
+        notes = []
+        for sub_cmd in sub_commands:
+            # 去除首尾空格
+            sub_cmd = sub_cmd.strip()
+
+            # 判断这个子命令是否是curl命令
+            if re.search(r'^\s*curl\b', sub_cmd):
+                try:
+                    parts = shlex.split(sub_cmd)
+
+                    # 检查参数
+                    has_l = "-L" in parts or "--location" in parts
+                    has_i = "-i" in parts or "--include" in parts
+
+                    # 在'curl'后面插入参数
+                    if not has_i:
+                        parts.insert(1, "-i")
+                        if not enhanced: notes.append("Enhanced curl with -i (include headers).")
+                    if not has_l:
+                        parts.insert(1, "-L")
+                        if not enhanced: notes.append("Enhanced curl with -L (follow redirects).")
+
+                    # 只有在真正修改了的情况下才标记
+                    if not has_l or not has_i:
+                        enhanced = True
+
+                    # 重组这个子命令
+                    new_sub_commands.append(shlex.join(parts))
+
+                except ValueError:
+                    # 如果子命令解析失败，保持原样
+                    new_sub_commands.append(sub_cmd)
+            else:
+                # 如果不是curl命令，直接添加回去
+                new_sub_commands.append(sub_cmd)
+
+        if not enhanced:
+            return CommandProcessingResult(modified_command=command)
+
+        modified_command = " && ".join(new_sub_commands)
+
+        return CommandProcessingResult(
+            modified_command=modified_command,
+            preprocessing_notes=notes
+        )

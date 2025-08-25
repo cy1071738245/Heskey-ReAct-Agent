@@ -137,7 +137,7 @@ class PlanningAgent:
             existing_state = await self.workflow.aget_state(config)
             if existing_state and existing_state.values.get("messages"):
                 print(f"🔄 Resuming existing session: {session_id}")
-                initial_state: AgentState = existing_state
+                initial_state: AgentState = existing_state[0]
 
         iteration = 0
 

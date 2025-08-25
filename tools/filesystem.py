@@ -133,9 +133,6 @@ class FileSystemTool(BaseTool):
                 return "\n".join(files) if files else "Directory is empty."
 
             elif command == "list_recursive":
-                # 即使path是"."，_get_safe_path也能正确处理
-                safe_path = self._get_safe_path(path)
-
                 if not os.path.exists(safe_path) or not os.path.isdir(safe_path):
                     return f"Error: Directory '{path}' not found."
 
