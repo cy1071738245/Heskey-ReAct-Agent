@@ -1,5 +1,5 @@
 import os
-from typing import List
+from typing import List, Optional
 
 from langgraph.types import Checkpointer
 
@@ -15,6 +15,7 @@ from tools.code_editor import CodeEditorTool
 from tools.code_linter import CodeLinterTool
 from tools.context_files import ContextFilesTool
 from tools.filesystem import FileSystemTool
+from tools.mcps import get_mcp_tools
 from tools.shell import ShellTool
 from tools.testing import TestingTool
 
@@ -36,6 +37,7 @@ class ProgrammingAgent(PlanningAgent):
             llm: BaseLLM,
             plan_output_file: str = None,
             workspace: str = None,
+            mcp_servers_tools: List[BaseTool] = None,
             memory: Checkpointer = None
     ):
         """
@@ -45,6 +47,7 @@ class ProgrammingAgent(PlanningAgent):
             llm: 大语言模型实例
             plan_output_file: 计划输出文件路径
             workspace: 工作目录
+            mcp_servers_tools: MCP 服务器工具列表
             memory: 记忆实例
         """
         # 创建计划管理器
@@ -72,6 +75,9 @@ class ProgrammingAgent(PlanningAgent):
                 )
             )
         ]
+        if mcp_servers_tools:
+            additional_tools.extend(mcp_servers_tools)
+
         self.role_definition = "你是一个高级AI软件工程师"
         super().__init__(
             llm=llm,
@@ -81,6 +87,35 @@ class ProgrammingAgent(PlanningAgent):
                 task_context=TASK_CONTEXT_SOFTWARE_ENGINEERING
             ),
             additional_tools=additional_tools,
+            memory=memory
+        )
+
+    @classmethod
+    async def create(
+            cls,
+            llm: BaseLLM,
+            plan_output_file: str = None,
+            workspace: str = None,
+            mcp_servers_config: Optional[dict] = None,
+            memory: Checkpointer = None
+    ) -> "ProgrammingAgent":
+        """
+        加载MCP工具并创建编程代理
+
+        Args:
+            llm: 大语言模型实例
+            plan_output_file: 计划输出文件路径
+            workspace: 工作目录
+            mcp_servers_config: MCP 服务器配置
+            memory: 记忆实例
+        """
+        mcp_servers_tools = await get_mcp_tools(mcp_servers_config)
+        # 初始化编程代理
+        return cls(
+            llm=llm,
+            plan_output_file=plan_output_file,
+            workspace=workspace,
+            mcp_servers_tools=mcp_servers_tools,
             memory=memory
         )
 

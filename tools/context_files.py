@@ -23,23 +23,23 @@ class ContextFilesTool(BaseTool):
     """
 
     name = "context_files"
-    description = "管理项目上下文文件：需求分析、技术栈、系统架构、问题记录"
+    description = "Manage project context files: requirements analysis, technology stack, system architecture, problem records"
     parameters: dict = {
         "type": "object",
         "properties": {
             "operation": {
                 "type": "string",
-                "description": "操作类型",
+                "description": "Operation type",
                 "enum": ["create", "read", "update", "append", "list", "delete"]
             },
             "file_type": {
                 "type": "string",
-                "description": "文件类型：requirements(需求), tech_stack(技术栈), architecture(架构), issues(问题)",
+                "description": "File types: requirements(Requirements), tech_stack(Technology Stack), architecture(Architecture), issues(Problems)",
                 "enum": ["requirements", "tech_stack", "architecture", "issues"]
             },
             "content": {
                 "type": "string",
-                "description": "文件内容（用于create、update、append操作）"
+                "description": "File content (for create, update, and append operations)"
             }
         },
         "required": ["operation"]
