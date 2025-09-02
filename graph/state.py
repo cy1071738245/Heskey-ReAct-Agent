@@ -12,4 +12,3 @@ class AgentState(TypedDict):
     th_count: int
     is_finished: bool
     final_output: Optional[str]
-    scratchpad: List[str]  # 短期记忆：本次任务的Thought-Action-Observation链

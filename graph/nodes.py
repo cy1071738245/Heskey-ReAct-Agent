@@ -80,8 +80,7 @@ Please perform a rigorous self-assessment using the following guide and then sel
         return {
             "messages": [response],
             "plan": self.plan_manager.plan,
-            "th_count": th_count + 1,
-            "scratchpad": state.get("scratchpad", [])
+            "th_count": th_count + 1
         }
 
 
@@ -107,7 +106,6 @@ class ActionNode:
         is_finished = False
         final_output = None
         results = []
-        scratchpad_entries = []
         execution_details = []  # 记录详细执行信息
 
         for tool_call in tool_calls:
@@ -120,9 +118,6 @@ class ActionNode:
                 tool_instance = self.tools.get_tool(tool_name)
                 observation = await tool_instance.run(**tool_args)
 
-                # 记录成功的工具调用到scratchpad
-                scratchpad_entries.append(f"✓ {tool_name}: {str(observation)[:100]}...")
-
                 # 记录详细执行信息
                 execution_details.append(
                     f"✅ {tool_name}({json.dumps(tool_args, ensure_ascii=False, indent=2)})\n   "
@@ -131,9 +126,6 @@ class ActionNode:
             except Exception as e:
                 observation = f"Error executing tool '{tool_name}': {e}"
                 print(f" - Error: {observation}")
-
-                # 记录失败的工具调用到scratchpad
-                scratchpad_entries.append(f"✗ {tool_name}: Error - {str(e)[:100]}...")
 
                 # 记录详细错误信息
                 execution_details.append(
@@ -151,10 +143,6 @@ class ActionNode:
                 is_finished = True
                 final_output = observation
 
-        # 更新scratchpad
-        current_scratchpad = state.get("scratchpad", [])
-        updated_scratchpad = current_scratchpad + scratchpad_entries
-
         # 将详细执行信息合并为单个字符串
         detailed_execution_log = "\n\n".join(execution_details) if execution_details else None
 
@@ -163,6 +151,5 @@ class ActionNode:
             "th_count": 0,
             "is_finished": is_finished,
             "final_output": final_output,
-            "scratchpad": updated_scratchpad,
             "execution_details": detailed_execution_log
         }

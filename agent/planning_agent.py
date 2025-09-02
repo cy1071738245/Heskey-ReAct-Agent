@@ -122,8 +122,7 @@ class PlanningAgent:
             "plan": None,
             "th_count": 0,
             "is_finished": False,
-            "final_output": None,
-            "scratchpad": []
+            "final_output": None
         }
 
         config = {
