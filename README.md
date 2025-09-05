@@ -19,7 +19,7 @@
    TAVILY_API_KEY=your_tavily_api_key_here
    OPENAI_API_KEY=your_openai_api_key_here
    OPENAI_API_BASE=http://your_openai_endpoint/v1
-   OPENAI_MODEL=gpt-4
+   OPENAI_MODEL=gpt-4o
    ```
 
 3. **验证配置**：

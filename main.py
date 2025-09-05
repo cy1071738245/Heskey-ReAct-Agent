@@ -218,4 +218,4 @@ if __name__ == "__main__":
         print(f"❌ Missing required environment variables: {', '.join(missing_vars)}")
         exit(1)
 
-    asyncio.run(main(user_request=request, session_id="1"))
+    asyncio.run(main(user_request=request, session_id="xxx"))
