@@ -3,6 +3,7 @@ import os
 import time
 
 import aiosqlite
+from dotenv import load_dotenv
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from agent.programming_agent import ProgrammingAgent
@@ -201,8 +202,20 @@ async def main(user_request: str, session_id: str = None):
 
 
 if __name__ == "__main__":
-    os.environ["TAVILY_API_KEY"] = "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"
-    os.environ["OPENAI_API_KEY"] = "sk-kQKMTKyEQA7X6eZ_AR72Cqvb2o7NgskyrKG9UdPqUPD8zu-_HeVs5Nie0_M"
-    os.environ["OPENAI_API_BASE"] = "http://223.106.234.3:18273/v1"
-    os.environ["OPENAI_MODEL"] = "gpt-4.1"
+    # Load environment variables from .env file
+    load_dotenv()
+
+    # Validate required environment variables
+    required_env_vars = [
+        "TAVILY_API_KEY",
+        "OPENAI_API_KEY",
+        "OPENAI_API_BASE",
+        "OPENAI_MODEL"
+    ]
+    missing_vars = [var for var in required_env_vars if not os.getenv(var)]
+
+    if missing_vars:
+        print(f"❌ Missing required environment variables: {', '.join(missing_vars)}")
+        exit(1)
+
     asyncio.run(main(user_request=request, session_id="1"))

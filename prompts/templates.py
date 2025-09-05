@@ -213,6 +213,13 @@ NEXT_STEP_PROMPT_TEMPLATE = """
 **现在轮到你了。按照以上框架分析当前状况，做出决策，然后执行单一、明确的下一步行动（必须给出明确的工具调用行动，不能直接给出答案）。**
 """
 
+FORCEFUL_PROMPT_TEMPLATE = """
+Your previous response was not a valid tool call. You just said: '{last_message}'.
+
+You **MUST** respond with a tool call to continue. 
+Please perform a rigorous self-assessment using the following guide and then select the single most logical next tool to call.
+"""
+
 TASK_CONTEXT_SOFTWARE_ENGINEERING = """
 你当前的任务领域是**通用的软件工程**。你的目标是接收用户需求，然后端到端地交付一个功能完备、高质量、可维护的软件解决方案。
 

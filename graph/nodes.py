@@ -7,7 +7,8 @@ from langchain_core.messages import BaseMessage, HumanMessage, ToolMessage
 from core.plan_manager import PlanManager
 from core.tool_collection import ToolCollection
 from core.types import BaseLLM
-from prompts.templates import NEXT_STEP_PROMPT_TEMPLATE
+from prompts.templates import NEXT_STEP_PROMPT_TEMPLATE, FORCEFUL_PROMPT_TEMPLATE
+from service.context_service import context_service
 from .state import AgentState
 
 logger = logging.getLogger(__name__)
@@ -17,14 +18,16 @@ class PlanningAgentNode:
     """
     规划智能体节点
     负责思考和规划下一步行动
-    
-    采用传统上下文方式：
-    - 保持提示前缀稳定，优化缓存命中率
-    - 上下文只增不减，避免信息丢失
-    - 依靠文件系统作为外部上下文存储
+
     """
 
-    def __init__(self, llm: BaseLLM, tools: ToolCollection, system_prompt: str, plan_manager: PlanManager):
+    def __init__(
+            self,
+            llm: BaseLLM,
+            tools: ToolCollection,
+            system_prompt: str,
+            plan_manager: PlanManager,
+            context_type: str = None):
         """
         初始化规划智能体节点
         
@@ -33,11 +36,13 @@ class PlanningAgentNode:
             tools: 工具集合
             system_prompt: 系统提示词
             plan_manager: 计划管理器
+            context_type: 上下文类型
         """
         self.llm = llm
         self.tools = tools
         self.system_prompt = system_prompt
         self.plan_manager = plan_manager
+        self.context_type = context_type
 
     async def think(self, state: AgentState) -> dict:
         print("\n--- AGENT: THINKING ---")
@@ -46,16 +51,14 @@ class PlanningAgentNode:
         th_count = state["th_count"]
 
         context = messages
+
         # 根据th_count处理Agent空转问题
         if th_count > 1:
             # Agent连续空转，需要强制性prompt
             last_message = messages[-1].content if messages else "No previous message"
-            forceful_prompt = f"""
-Your previous response was not a valid tool call. You just said: '{last_message}'.
-
-You MUST respond with a tool call to continue. 
-Please perform a rigorous self-assessment using the following guide and then select the single most logical next tool to call.
-"""
+            forceful_prompt = FORCEFUL_PROMPT_TEMPLATE.format(
+                last_message=last_message
+            )
             injection = HumanMessage(content=forceful_prompt)
             context = context + [injection]
         elif th_count > 0:
@@ -66,6 +69,41 @@ Please perform a rigorous self-assessment using the following guide and then sel
             )
             injection = HumanMessage(content=next_step_prompt)
             context = context + [injection]
+
+        # 检查当前步骤是否需要动态注入上下文
+        context_injection = None
+        if self.context_type and self.plan_manager.plan:
+            try:
+                current_step = self.plan_manager.current_step
+                if current_step and not current_step.context:
+                    print(f"🔍 当前步骤缺少上下文，正在检索: {current_step.description}")
+
+                    # 检索相关上下文
+                    step_context = await context_service.get_context_for_step(current_step.description,
+                                                                              self.context_type)
+
+                    if step_context:
+                        # 填充到步骤的context字段
+                        current_step.context = step_context
+
+                        # 注入到当前对话上下文
+                        context_message = f"""
+🎯 **当前步骤相关指导**:
+
+{step_context}
+
+**请基于以上指导执行当前步骤。**
+"""
+                        context_injection = HumanMessage(content=context_message)
+                        context = context + [context_injection]
+
+                        print(f"✅ 成功检索并注入上下文，长度: {len(step_context)} 字符")
+                    else:
+                        print("⚠️ 未检索到相关上下文")
+
+            except Exception as e:
+                logger.error(f"上下文检索过程中发生错误: {e}")
+                print(f"❌ 上下文检索失败: {e}")
 
         # 准备绑定了工具的LLM并调用
         llm_with_tools = self.llm.bind_tools(self.tools.get_schemas())
@@ -78,7 +116,7 @@ Please perform a rigorous self-assessment using the following guide and then sel
                 print(f" - Tool Call: {tool_call['name']}({json.dumps(tool_call['args'], ensure_ascii=False)})")
 
         return {
-            "messages": [response],
+            "messages": [context_injection, response] if context_injection else [response],
             "plan": self.plan_manager.plan,
             "th_count": th_count + 1
         }

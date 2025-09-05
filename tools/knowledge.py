@@ -15,27 +15,32 @@ KNOWLEDGE_TOOL_PARAMETERS = {
     "properties": {
         "query": {
             "type": "string",
-            "description": "要检索的查询文本，用于在知识库中查找相关信息",
+            "description": "The specific question or keyword phrase to search for in the knowledge base.",
         },
         "collection_name": {
             "type": "string",
-            "description": "知识库集合名称，默认为'knowledge_base'",
+            "description": "The specific knowledge base collection to search in. Defaults to 'knowledge_base'.",
             "default": "knowledge_base"
         },
         "top_k": {
             "type": "integer",
-            "description": "检索返回的最大结果数，默认为5",
-            "default": 5
+            "description": "The number of initial candidates to retrieve from the vector database. A larger 'k' increases recall but is slower. Defaults to 10.",
+            "default": 10
         },
         "rerank": {
             "type": "boolean",
-            "description": "是否进行重排序，默认为True",
+            "description": "Whether to use a more precise (but slower) cross-encoder model to rerank the initial results. Set to False for quick searches. Defaults to True.",
             "default": True
         },
         "rerank_top_k": {
             "type": "integer",
-            "description": "重排序后返回的最大结果数，默认为3",
+            "description": "The final number of top results to return after the reranking phase. Defaults to 3.",
             "default": 3
+        },
+        "metadata_filter": {
+            "type": "object",
+            "description": "metadata filtering conditions, such as {'category': 'testing'}",
+            "default": None
         }
     },
     "required": ["query"],
@@ -44,8 +49,13 @@ KNOWLEDGE_TOOL_PARAMETERS = {
 
 class KnowledgeTool(BaseTool):
     name: str = "knowledge_search"
-    description: str = "在知识库中进行RAG检索，支持召回和重排序功能。" \
-                       "可以根据查询内容从知识库中检索相关文档片段，并通过重排序提高结果质量。"
+    description: str = (
+        "Performs a two-stage search on a knowledge base to find the most relevant information. "
+        "Stage 1 (Recall): A fast vector search retrieves an initial set of candidate documents. "
+        "Stage 2 (Rerank): A more powerful cross-encoder model re-ranks these candidates for higher precision. "
+        "Use this tool to get authoritative answers based on internal documentation, principles, and technical specifications."
+        "Support result filtering through metadata."
+    )
     parameters: dict = KNOWLEDGE_TOOL_PARAMETERS
 
     def __init__(
@@ -87,31 +97,36 @@ class KnowledgeTool(BaseTool):
             self,
             query: str,
             collection_name: str = "knowledge_base",
-            top_k: int = 5,
+            top_k: int = 10,
             rerank: bool = True,
-            rerank_top_k: int = 3
+            rerank_top_k: int = 3,
+            metadata_filter: Optional[Dict[str, Any]] = None
     ) -> str:
         """
         执行知识库检索
-
+        
         Args:
             query: 查询文本
             collection_name: 知识库集合名称
             top_k: 检索返回的最大结果数
             rerank: 是否进行重排序
             rerank_top_k: 重排序后返回的最大结果数
-
+            metadata_filter: metadata过滤条件，例如 {'category': 'testing'}
+            
         Returns:
             格式化的检索结果
         """
         print(f"\n--- 知识库检索工具: 搜索 '{query}' ---")
+        if metadata_filter:
+            print(f"--- 使用metadata过滤: {metadata_filter} ---")
 
         try:
             # 步骤1: 从知识库中检索相关文档
-            documents = self._retrieve_documents(query, collection_name, top_k)
+            documents = self._retrieve_documents(query, collection_name, top_k, metadata_filter)
 
             if not documents:
-                return f"在知识库集合 '{collection_name}' 中未找到与查询 '{query}' 相关的内容。"
+                filter_msg = f" (使用过滤条件: {metadata_filter})" if metadata_filter else ""
+                return f"在知识库集合 '{collection_name}' 中未找到与查询 '{query}' 相关的内容{filter_msg}。"
 
             # 步骤2: 如果启用重排序，对文档进行重排序
             if rerank and len(documents) > 1:
@@ -144,11 +159,36 @@ class KnowledgeTool(BaseTool):
             logger.info(f"Created new collection: {collection_name}")
         return collection
 
+    def _build_where_clause(self, metadata_filter: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """
+        构建ChromaDB兼容的where子句
+        
+        Args:
+            metadata_filter: 用户提供的metadata过滤条件
+            
+        Returns:
+            ChromaDB兼容的where子句
+        """
+        if not metadata_filter:
+            return None
+
+        # 如果只有一个条件，直接返回
+        if len(metadata_filter) == 1:
+            return metadata_filter
+
+        # 如果有多个条件，使用$and操作符
+        conditions = []
+        for key, value in metadata_filter.items():
+            conditions.append({key: value})
+
+        return {"$and": conditions}
+
     def _retrieve_documents(
             self,
             query: str,
             collection_name: str,
-            top_k: int
+            top_k: int,
+            metadata_filter: Optional[Dict[str, Any]] = None
     ) -> List[Dict[str, Any]]:
         """
         从知识库中检索相关文档
@@ -157,6 +197,7 @@ class KnowledgeTool(BaseTool):
             query: 查询文本
             collection_name: 集合名称
             top_k: 返回的文档数量
+            metadata_filter: metadata过滤条件
             
         Returns:
             检索到的文档列表
@@ -167,12 +208,22 @@ class KnowledgeTool(BaseTool):
             # 生成查询向量
             query_embedding = self.embedding_model.encode([query]).tolist()
 
+            # 构建query参数
+            query_params = {
+                "query_embeddings": query_embedding,
+                "n_results": top_k,
+                "include": ["documents", "metadatas", "distances"]
+            }
+
+            # 如果有metadata过滤条件，构建where子句
+            if metadata_filter:
+                where_clause = self._build_where_clause(metadata_filter)
+                if where_clause:
+                    query_params["where"] = where_clause
+                    logger.info(f"使用metadata过滤条件: {metadata_filter} -> where: {where_clause}")
+
             # 执行向量检索
-            results = collection.query(
-                query_embeddings=query_embedding,
-                n_results=top_k,
-                include=["documents", "metadatas", "distances"]
-            )
+            results = collection.query(**query_params)
 
             documents = []
             if results["documents"] and len(results["documents"]) > 0:
@@ -251,8 +302,7 @@ class KnowledgeTool(BaseTool):
         if not documents:
             return "未找到相关的知识库内容。"
 
-        formatted_results = []
-        formatted_results.append(f"找到 {len(documents)} 条相关知识库内容：\n")
+        formatted_results = [f"找到 {len(documents)} 条相关知识库内容：\n"]
 
         for i, doc in enumerate(documents, 1):
             result_text = f"## 结果 {i}\n"
@@ -261,11 +311,11 @@ class KnowledgeTool(BaseTool):
             # 添加相似度信息
             if 'distance' in doc:
                 similarity = 1 - doc['distance']  # 将距离转换为相似度
-                result_text += f"**相似度**: {similarity:.3f}\n"
+                result_text += f"**相似度**: {similarity: .3f}\n"
 
             # 如果有重排序分数，显示它
             if rerank and 'rerank_score' in doc:
-                result_text += f"**重排序分数**: {doc['rerank_score']:.3f}\n"
+                result_text += f"**重排序分数**: {doc['rerank_score']: .3f}\n"
 
             # 添加元数据
             if doc.get('metadata'):

@@ -8,7 +8,7 @@ from core.plan_manager import PlanManager
 from core.types import BaseTool, BaseLLM
 from prompts.templates import PlanningSystemPromptConfig, create_planning_system_prompt, \
     TASK_CONTEXT_SOFTWARE_ENGINEERING
-from service.knowledge_base_service import knowledge_service
+from service.tech_spec_service import tech_spec_service
 from tools import SearchTool
 from tools.browser import BrowserTool
 from tools.code_editor import CodeEditorTool
@@ -23,13 +23,6 @@ from tools.testing import TestingTool
 class ProgrammingAgent(PlanningAgent):
     """
     编程专用智能代理
-    
-    配备完整的开发工具集，采用简单稳定的上下文策略：
-    - 保持提示前缀稳定，优化缓存命中率
-    - 上下文只增不减，避免信息丢失
-    - 依靠文件系统作为外部上下文存储
-    - 使用多种上下文文件管理项目信息
-    - 支持动态技术栈规范查询
     """
 
     def __init__(
@@ -87,6 +80,7 @@ class ProgrammingAgent(PlanningAgent):
                 task_context=TASK_CONTEXT_SOFTWARE_ENGINEERING
             ),
             additional_tools=additional_tools,
+            context_type="software_engineering_context",
             memory=memory
         )
 
@@ -136,14 +130,14 @@ class ProgrammingAgent(PlanningAgent):
         if verbose:
             print(f"\n🔍 解析用户技术栈偏好...")
 
-        backend_tech, frontend_tech = knowledge_service.parse_user_tech_preferences(user_request)
+        backend_tech, frontend_tech = tech_spec_service.parse_user_tech_preferences(user_request)
 
         if verbose:
             print(f"   后端技术栈: {backend_tech}")
             print(f"   前端技术栈: {frontend_tech}")
 
         # 获取对应的技术规范
-        backend_spec, frontend_spec = knowledge_service.get_tech_specifications(backend_tech, frontend_tech)
+        backend_spec, frontend_spec = tech_spec_service.get_tech_specifications(backend_tech, frontend_tech)
 
         enhanced_task_context = f"""
 {TASK_CONTEXT_SOFTWARE_ENGINEERING}

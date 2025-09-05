@@ -19,6 +19,15 @@ class PlanManager:
     def output_file(self):
         return self._output_file
 
+    @property
+    def current_step(self):
+        if not self._plan:
+            return None
+        for step in self._plan.steps:
+            if step.status != "completed":
+                return step
+        return self._plan.steps[-1]
+
     def create(self, title: str, user_request: str, steps: List[str]) -> str:
         """Corresponds to the 'create' command."""
         parsed_steps = [Step(id=i + 1, description=desc) for i, desc in enumerate(steps)]

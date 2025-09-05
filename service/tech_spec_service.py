@@ -5,9 +5,9 @@ from typing import Dict, List, Optional, Tuple
 from prompts.templates import BACKEND_SPECIFICATION_PYTHON, FRONTEND_SPECIFICATION_REACT
 
 
-class KnowledgeBaseService:
+class TechSpecService:
     """
-    知识库服务
+    技术规范服务
     """
 
     _instance = None
@@ -23,9 +23,9 @@ class KnowledgeBaseService:
             self._load_knowledge_base()
 
     def _load_knowledge_base(self) -> None:
-        """加载knowledge_base.json文件"""
+        """加载tech_spec.json文件"""
         try:
-            kb_path = Path(__file__).parent.parent / "knowledge_base.json"
+            kb_path = Path(__file__).parent / "knowledge/tech_spec.json"
             with open(kb_path, 'r', encoding='utf-8') as f:
                 self._knowledge_base = json.load(f)
             print(f"✅ 知识库加载成功，共 {len(self._knowledge_base)} 条记录")
@@ -49,11 +49,11 @@ class KnowledgeBaseService:
 
         # 如果没找到，使用默认规范
         if not backend_spec:
-            backend_spec = KnowledgeBaseService._get_default_backend_spec()
+            backend_spec = TechSpecService._get_default_backend_spec()
             print(f"⚠️  未找到 {backend_tech} 后端规范，使用默认Python/FastAPI规范")
 
         if not frontend_spec:
-            frontend_spec = KnowledgeBaseService._get_default_frontend_spec()
+            frontend_spec = TechSpecService._get_default_frontend_spec()
             print(f"⚠️  未找到 {frontend_tech} 前端规范，使用默认React规范")
 
         return backend_spec, frontend_spec
@@ -187,4 +187,4 @@ class KnowledgeBaseService:
         return backend_tech, frontend_tech
 
 
-knowledge_service = KnowledgeBaseService()
+tech_spec_service = TechSpecService()

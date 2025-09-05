@@ -16,21 +16,18 @@ def build_planning_agent_workflow_graph(
         tools: List[BaseTool],
         system_prompt: str,
         plan_manager: PlanManager,
+        context_type: str = None,
         memory: Checkpointer = None
 ):
     """
     构建和编译LangGraph工作流图
-    
-    采用传统上下文方式，保持简单稳定：
-    - 提示前缀稳定，优化缓存命中率
-    - 上下文只增不减
-    - 依靠文件系统作为外部上下文
     
     Args:
         llm: 大语言模型实例
         tools: 工具列表
         system_prompt: 系统提示词
         plan_manager: 计划管理器
+        context_type: 上下文类型
         memory: 记忆实例
     
     Returns:
@@ -44,7 +41,8 @@ def build_planning_agent_workflow_graph(
         llm=llm,
         tools=tool_collection,
         system_prompt=system_prompt,
-        plan_manager=plan_manager
+        plan_manager=plan_manager,
+        context_type=context_type
     )
     action_node = ActionNode(tool_collection)
 

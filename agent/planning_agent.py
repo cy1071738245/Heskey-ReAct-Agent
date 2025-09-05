@@ -7,10 +7,6 @@ PlanningAgent - 一个基于ReAct架构的智能规划代理
 3. 动态调整和更新计划状态
 4. 提供完整的任务执行报告
 
-采用简单稳定的上下文策略：
-- 保持提示前缀稳定，优化缓存命中率
-- 上下文只增不减，避免信息丢失
-- 依靠文件系统作为外部上下文存储
 """
 
 from typing import List, Dict, Any
@@ -35,7 +31,6 @@ class PlanningAgent:
     - 自动将复杂任务分解为可执行的步骤
     - 使用工具执行具体操作
     - 跟踪任务进度并生成报告
-    - 采用简单稳定的上下文策略
     """
 
     def __init__(
@@ -44,6 +39,7 @@ class PlanningAgent:
             plan_manager: PlanManager,
             system_prompt_config: PlanningSystemPromptConfig = None,
             additional_tools: List[BaseTool] = None,
+            context_type: str = None,
             memory: Checkpointer = None
     ):
         """
@@ -54,6 +50,7 @@ class PlanningAgent:
             plan_manager: 规划管理器
             system_prompt_config: 系统提示词配置项
             additional_tools: 额外的工具列表（除了内置的planning和terminate工具）
+            context_type: 上下文类型
             memory: 记忆实例
         """
         if system_prompt_config is None:
@@ -75,6 +72,7 @@ class PlanningAgent:
             tools=self.tools,
             system_prompt=self.system_prompt,
             plan_manager=self.plan_manager,
+            context_type=context_type,
             memory=memory
         )
 
