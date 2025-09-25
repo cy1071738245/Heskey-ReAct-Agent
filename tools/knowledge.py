@@ -60,7 +60,7 @@ class KnowledgeTool(BaseTool):
 
     def __init__(
             self,
-            chroma_db_path: str = "./chroma_db",
+            chroma_db_path: str = None,
             embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2",
             rerank_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2",
             description: str = None
@@ -79,7 +79,7 @@ class KnowledgeTool(BaseTool):
         self.rerank_model_name = rerank_model
 
         # 初始化ChromaDB客户端
-        self.chroma_client = chromadb.PersistentClient(path=chroma_db_path)
+        self.chroma_client = chromadb.PersistentClient(path=chroma_db_path) if chroma_db_path else chromadb.Client()
 
         # 初始化embedding模型
         self.embedding_model = SentenceTransformer(embedding_model)
